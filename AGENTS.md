@@ -2,9 +2,19 @@
 
 ## Resume here · 24 December 2026
 
-Milestone 1 is on Expo 58.1.5 and React Native 0.88.2 after incremental SDK 56, 57 and 58 checks. The previous SDK 55 preview was installed on a phone. The user reported that calls went quiet and prior settings returned. The user disliked the diagnostic UI. Keep the redesign in Milestone 3 and review it on a handset.
+Jummah and Ramadan are per-city preview options in Settings. Keep regular plans untouched. Friday Jummah wins over Ramadan Dhuhr. Isha overrides apply on evenings preceding fasts. Only user-confirmed dates activate the profile. Emulator and 34 tests passed. New iPhone controls still need hands-on review.
 
-1. Read README.md, this file and TESTING.md. Preserve user changes. Check the current build record before using more EAS quota. The next verification is a standalone SDK 58 Android preview and repeat phone trials, especially timing drift, locked offline behavior, idle and cancellation. Do not start Milestone 2 before these pass.
+Focus on the English experience for now. The user deferred Urdu refinement. Preserve existing translations. Leave the interactive emulator at its standard text size and density in English. Use Lucide SVG icons with consistent alignment and large touch targets. Check the entire screen with a saved Jamaat, especially the last prayer above the bottom tabs.
+
+The user confirmed the Expo Go iPhone startup fix. Keep the city-date formatter independent of Temporal locale formatting. The home banner now separates the current prayer from the next beginning. Fixed Jamaats remain fixed. After Azaan offers calculated Prayer start or a manual daily Mosque time. Regular-day delay suggestions are Fajr 30, Dhuhr/Asr/Isha 15 and Maghrib 2 minutes (user also uses 1). Do not replace saved plans without a user save. These are independent of native phone silence.
+
+Milestone 3 has started. The English home screen shows the next saved Jamaat and merged quiet preview. Settings offers a per-city default duration with opt-out in the editor. Earlier durations are preserved. No recurring native automation is active.
+
+Milestone 1 is on Expo 58.1.5 and React Native 0.88.2 after incremental SDK 56, 57 and 58 checks. The previous SDK 55 preview was installed on a phone. The user reported that calls went quiet and prior settings returned. The user disliked the diagnostic UI. The initial redesign was brought forward and checked on the Android emulator. Continue UI work and emulator checks without waiting for the user’s later physical trials.
+
+The Milestone 2 local preview includes Prayers, Silence and Settings. User liked the review screenshot and wants hands-on testing before approving the UI. Use npm run start:go from mobile for UI checks. Keep fixed Jamaat plans independent of calculated beginnings and optional AlAdhan comparison. Daily plans are previews only. Keep the native one-time test separate until recurring scheduling and recovery have their own verification.
+
+1. Read README.md, this file and TESTING.md. Preserve user changes. Check the current build record before using more EAS quota. The next verification is a standalone SDK 58 Android preview and repeat phone trials, especially timing drift, locked offline behavior, idle and cancellation. Keep physical verification open as a release requirement. The user explicitly deferred it and wants development to continue in the meantime.
 2. Prefer Expo cloud previews. Keep the existing project, com.khushu.app identifiers and EAS signing key. Avoid lengthy local APK builds unless requested.
 3. Keep the latest stable mutually compatible stack. Recheck npm and official releases before upgrades, follow [Expo's incremental upgrade guide](https://docs.expo.dev/workflow/upgrading-expo-sdk-walkthrough/) and use Expo’s version matrix. At each SDK step run Expo install --fix, Doctor, strict type checking, lint, tests and Android export. Record compatibility constraints and audit results. Avoid forced incompatible upgrades.
 

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="emerald" cx="41%" cy="22%" r="87%">
+      <stop stop-color="#196854"/>
+      <stop offset=".58" stop-color="#104C3B"/>
+      <stop offset="1" stop-color="#072F29"/>
+    </radialGradient>
+    <linearGradient id="light" x2=".35" y2="1">
+      <stop stop-color="#FFF0BB"/>
+      <stop offset="1" stop-color="#E9C784"/>
+    </linearGradient>
+    <linearGradient id="shade" x2=".15" y2="1">
+      <stop stop-color="#D4B77D"/>
+      <stop offset="1" stop-color="#B78946"/>
+    </linearGradient>
+    <g id="petal">
+      <path fill="url(#light)" d="M0-380 -100-244 -65-158 0-263Z"/>
+      <path fill="url(#shade)" d="M0-380 100-244 65-158 0-263Z"/>
+    </g>
+    <g id="mark">
+      <use xlink:href="#petal"/>
+      <use xlink:href="#petal" transform="rotate(45)"/>
+      <use xlink:href="#petal" transform="rotate(90)"/>
+      <use xlink:href="#petal" transform="rotate(135)"/>
+      <use xlink:href="#petal" transform="rotate(180)"/>
+      <use xlink:href="#petal" transform="rotate(225)"/>
+      <use xlink:href="#petal" transform="rotate(270)"/>
+      <use xlink:href="#petal" transform="rotate(315)"/>
+      <path fill="url(#light)" d="M-15-133A135 135 0 1 0 132 26A109 109 0 0 1-15-133Z"/>
+      <path fill="#FFF0BB" d="M66-136Q72-81 120-77Q72-70 66-18Q59-70 12-77Q59-81 66-136Z"/>
+    </g>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#emerald)"/>
+  <use xlink:href="#mark" transform="translate(512 512)"/>
+</svg>

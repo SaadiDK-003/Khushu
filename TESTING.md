@@ -1,5 +1,42 @@
 # Khushu Android verification
 
+## iPhone Expo Go preview
+
+Run `npm run start:go -- --lan` in mobile. Open the QR code on the same Wi-Fi network and select Expo Go if prompted. Verify Prayers opens, the city date stays correct across midnight and tapping a prayer opens the editor. The iPhone screenshot showed “Missing internal slot calendar-id”. Reproduced with missing Intl calendar metadata and replaced Temporal locale formatting in both screens. All 22 tests passed in two time zones, along with type checking, lint and iOS export. The patched development bundle downloaded successfully. The user confirmed the app opened on iPhone after the fix. The newer prayer mode controls still need iPhone review.
+
+## Special schedules
+
+Expo Go on the API 35 emulator showed Jummah instead of Dhuhr on Friday, then Dhuhr on Saturday. A one-minute early start changed 12:33 PM to 12:32 PM without moving the end. Using synthetic dates only, a 29-day profile from December 24 showed the preceding evening and January 21 as the last fast. Fajr at calculated start plus ten minutes saved as 6:02 AM. A 90-minute Isha preview showed 7:10–8:40 PM. Turned off the profile and removed the temporary Jummah. Test on iPhone with a separate test city, confirm inherited times, edit a prayer, then check the first and last dates and disable the profile. Check the local calendar reminder on supported devices. No phone sound changes should occur.
+
+Ran npm run typecheck, npm run lint, npm test under Asia/Karachi and America/Los_Angeles (34 passed in each), and Expo export for Android and iOS. The English preview uses domain/special.ts and domain/daily.ts, data/preferences.ts, features/specialSchedules.tsx, prayerDashboard.tsx, dailyPreview.tsx, planEditor.tsx and prayerLabels.ts with tests/special.test.mjs.
+
+## After Azaan
+
+On the API 35 emulator a manual 6 PM Azaan previewed Maghrib at 6:02 PM and 6:01 PM with delays of two and one minute. Selecting Prayer start for the same date used 5:49 PM and previewed 5:51 PM and 5:50 PM respectively. Closed without saving. All 28 tests passed under both host time zones, including manual and calculated sources, rollover and invalid inputs. Strict types, lint and both mobile exports passed. The iPhone development bundle served the new controls. Physical iPhone interaction remains unverified.
+
+## Current prayer and calculated Jamaat
+
+The December 24 Karachi emulator trial showed current Maghrib and next Isha at 6:04 PM. The saved fixed Maghrib stayed at 6 PM. At start previewed 5:49 PM and After start with five minutes previewed 5:54 PM. Switching back without saving preserved the original clock. Verify on iPhone by opening Maghrib, previewing both choices, then closing without saving. Use a previously unset prayer to test saving, reopening, browsing another date and removing a calculation-based plan.
+
+All 26 tests passed under both Asia/Karachi and America/Los_Angeles, including sunrise, Isha, calendar changes, Asr settings and midnight rollover. No native automation changes.
+
+## English daily setup checks
+
+The API 35 Pixel 5 preview in Expo Go 58 showed all five prayers with a saved Jamaat at 1080 × 2340, 440 dpi and 100% text. Checked Prayers, Silence and Settings. Reviewed enlarged English controls at 150% and restored 100%. Saved a synthetic 6 PM Maghrib, changed the city default from 18 to 23 with five rapid taps, restarted Expo Go and verified the 6–6:23 PM preview. Eight decrement taps returned it to 15 minutes. To repeat, also save a custom duration for a second prayer and confirm it stays unchanged. This last case is covered in domain tests and awaits a full UI trial.
+
+All 21 tests passed in Asia/Karachi and America/Los_Angeles. TypeScript, lint, SDK package checks, Expo Doctor (20/20) and Android export passed. Lucide React Native 1.96.0 supplies individual SVG icons. npm audit lists six moderate and two high findings, including a transitive flag on Lucide via react-native-svg. No compatible automated fix was offered. Recheck before distribution. Native readiness, TalkBack, further RTL review and physical trials remain open.
+
+## Interactive timetable preview
+
+Run `npm run start:go` from mobile and press **a** with an Android emulator running. Use Expo Go 58 for this flow. A read-only AVD discards edits when its window closes.
+
+1. Choose Karachi. Tap Dhuhr and set a synthetic 1:30 PM Jamaat, five minutes of lead and 15 minutes of duration. Verify 1:25–1:45 PM, save and reopen the app.
+2. Select Lahore and return to Karachi. Verify the cities have separate plans. Change Asr calculation in Settings and check the fixed Jamaat again.
+3. Compare with AlAdhan. Check both columns and verify the plan is unchanged. Repeat offline after caching, then navigate to an uncached month and check the error state.
+4. Check each tab and sheet with large text, Urdu and Arabic, cutouts and both navigation modes. Check Silence separately in a native build.
+
+On the API 35 emulator the Dhuhr preview matched the example, survived app restart and returned after switching cities. The live December comparison showed a one-minute Dhuhr difference. Offline comparison retry and full accessibility checks on the new tabs remain open. SDK compatibility, Expo Doctor (20 checks), TypeScript, lint, npm ci dry run and Android JS export passed. All 17 Node tests passed under both Asia/Karachi and America/Los_Angeles.
+
 ## Expo cloud preview
 
 Use the preview profile in [mobile/eas.json](mobile/eas.json) for locked, offline phone trials. It requests an internal Android APK with bundled JavaScript and the native module. No local Android Studio, SDK or Gradle is required for that path. The development profile builds a custom development client for use with Metro. Neither profile uses Expo Go.
@@ -52,6 +89,14 @@ npx expo run:android --variant release --device --no-bundler
 ## Android emulator
 
 This workstation has a Pixel 5 AVD named `SVT_Test_API_35`. A temporary read-only boot verified Android 15, KVM and ADB connectivity. No Khushu package was installed during that check. Start a disposable session with `"$HOME/Android/emulator/emulator" -avd SVT_Test_API_35 -read-only -no-snapshot`. Once booted, use `adb -e install -r /path/to/preview.apk` with the downloaded EAS Android preview. Use the emulator for UI, permissions, scheduled transitions and cancellation tests. Verify actual call audibility and restoration on physical hardware.
+
+### UI verification in Expo Go
+
+On 24 December 2026, Expo Go 58 on the API 35 Pixel 5 emulator loaded the redesigned screen from Metro. The 10- and 15-minute reviews matched their selected durations. Checked light and dark themes, English, Urdu and Arabic, landscape, Android’s tall display cutout overlay, gesture and three-button navigation, and a 320 dp wide display at 150% font scale. The review sheet and controls were reachable by scrolling. See the [screenshots](docs/screenshots/). No app-owned DND rule or alarm was created in Expo Go. Native SDK 58 tests, physical calls, TalkBack and iOS remain unverified.
+
+Repeat with the virtual phone running and Expo Go 58 installed. Run `npx expo start --go --localhost` from mobile, then `adb -e reverse tcp:8081 tcp:8081` and open `exp://127.0.0.1:8081` in Expo Go. Use the port printed by Metro if different. Verify no schedule confirmation is available. Repeat in a custom client for live permission and rule controls.
+
+The UI revision passed Expo Doctor (20 checks), SDK compatibility, TypeScript, lint, 12 Node tests, npm ci dry run and Android JS export. After adding Expo-compatible react-native-svg 15.16.0, npm audit reports five moderate and two high findings, including CSS selector and DOM utilities. The artwork uses fixed native SVG elements and takes no external SVG or CSS input. Recheck for compatible patches before distribution.
 
 ## Test with two phones
 

@@ -4,10 +4,16 @@
     "slug": "khushu",
     "scheme": "khushu",
     "version": "0.1.0",
+    "icon": "./assets/icons/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.khushu.app",
-      "allowBackup": false
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#104C3B",
+        "foregroundImage": "./assets/icons/foreground.png",
+        "monochromeImage": "./assets/icons/monochrome.png"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.khushu.app"
@@ -24,7 +30,8 @@
           }
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "router": {},
