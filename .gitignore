@@ -1,0 +1,19 @@
+# Local tooling and credentials
+/.aws/
+/.codex/
+/.agents/
+.env*
+*.keystore
+*.jks
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+credentials.json
+local.properties
+*.apk
+*.aab
+*.ipa
+*.log
+.DS_Store

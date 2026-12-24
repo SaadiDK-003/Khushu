@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Khushu",
+    "slug": "khushu",
+    "scheme": "khushu",
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.khushu.app",
+      "allowBackup": false
+    },
+    "ios": {
+      "bundleIdentifier": "com.khushu.app"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-localization",
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 29
+          }
+        }
+      ],
+      "expo-sqlite"
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "ec1d4dd3-5bea-41e0-91bc-6fc14eb1b7f1"
+      }
+    },
+    "owner": "khushu-namaz-app"
+  }
+}
