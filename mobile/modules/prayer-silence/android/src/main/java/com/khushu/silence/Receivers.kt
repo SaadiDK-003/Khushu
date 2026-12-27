@@ -34,6 +34,6 @@ class BoundaryReceiver : BroadcastReceiver() {
 
 class RecoveryReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    StatusUpdates.publish(Scheduler(context).run())
+    StatusUpdates.publish(Scheduler(context).run(event = intent.action))
   }
 }

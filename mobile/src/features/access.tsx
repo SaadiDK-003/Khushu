@@ -1,3 +1,4 @@
+import { Notice } from "./Notice";
 import { useState } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { silence } from "../../modules/prayer-silence";
@@ -7,11 +8,12 @@ import { translations } from "./labels";
 import type { useSilence } from "./useSilence";
 
 export function Access({
+  diagnostics = true,
   status,
   refresh,
   busy,
   run,
-}: ReturnType<typeof useSilence>) {
+}: ReturnType<typeof useSilence> & { diagnostics?: boolean }) {
   const { colors: c, lang } = useUI(),
     t = translations[lang];
   const [open, toggle] = useState(false);
@@ -26,6 +28,7 @@ export function Access({
         format(ms, true)
       : "—";
   const bridge = silence;
+  const limited = lang === "en" && status?.supportsRuleState === false;
   const { width, fontScale } = useWindowDimensions();
   return (
     <View style={{ gap: 10 }}>
@@ -72,6 +75,7 @@ export function Access({
         {(["policy", "alarm"] as const).map((key) => {
           const allowed = key === "policy" ? status?.policy : status?.exact;
           const canGrant = !!bridge && allowed === false;
+          if (!diagnostics && allowed) return null;
           return (
             <Pressable
               key={key}
@@ -121,7 +125,7 @@ export function Access({
           );
         })}
       </View>
-      {!bridge ? (
+      {!diagnostics ? null : !bridge ? (
         <Copy color={c.muted} size={14}>
           {t.previewInfo}
         </Copy>
@@ -157,14 +161,33 @@ export function Access({
               ]}
             >
               <Copy bold>
-                {t.rule} · {t[status?.state ?? "unknown"]}
+                {t.rule} ·{" "}
+                {limited && status.state === "unknown"
+                  ? "Status unavailable on this Android version"
+                  : t[status?.state ?? "unknown"]}
               </Copy>
+              {status?.dailySource && lang === "en" && (
+                <View style={{ gap: 5 }}>
+                  <Copy bold>Last Android callbacks</Copy>
+                  <Copy>Start · {stamp(status.startEvent)}</Copy>
+                  <Copy>End · {stamp(status.endEvent)}</Copy>
+                  <Copy bold>Last requests to Android</Copy>
+                  <Copy>Silence · {stamp(status.startRequest)}</Copy>
+                  <Copy>Release · {stamp(status.endRequest)}</Copy>
+                  <Copy size={14} color={c.muted}>
+                    A request does not confirm that Do Not Disturb changed.
+                  </Copy>
+                </View>
+              )}
               {!!status?.revision &&
+                !status.dailySource &&
                 (
                   [
                     [t.requested, status.start, status.end],
                     [t.received, status.startEvent, status.endEvent],
-                    [t.observed, status.on, status.off],
+                    ...(limited
+                      ? []
+                      : [[t.observed, status.on, status.off] as const]),
                   ] as const
                 ).map(([title, a, b]) => (
                   <View key={title}>
@@ -177,11 +200,12 @@ export function Access({
                     </Copy>
                   </View>
                 ))}
-              {status?.lastIssue && (
-                <Copy color={c.warning}>
-                  {t.issue} · {t[status.lastIssue]}
-                </Copy>
-              )}
+              {status?.lastIssue &&
+                !(limited && status.lastIssue === "unverified") && (
+                  <Notice icon="shield" tone="problem">
+                    {t.issue} · {t[status.lastIssue]}
+                  </Notice>
+                )}
               <Copy size={14}>{t.recovery}</Copy>
             </View>
           )}

@@ -117,3 +117,17 @@ test("two minute preview", () =>
     preview(10, () => 0),
     { start: 120000, end: 720000 },
   ));
+
+test("short and long developer tests retain the two-minute countdown", () => {
+  for (const duration of [2, 3, 10, 15]) {
+    const { start, end } = preview(duration, () => 5000);
+    assert.equal(start, 125000);
+    assert.equal(end - start, duration * 60000);
+  }
+  for (const duration of [0, 4, 9, 16])
+    assert.throws(() => preview(duration, () => 0));
+});
+
+test("quick developer trial starts in one minute and ends one minute later", () => {
+  assert.deepEqual(preview(1, () => 5000), { start: 65000, end: 125000 });
+});

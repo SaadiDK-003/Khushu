@@ -1,0 +1,9 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="300dp" android:minHeight="74dp"
+    android:targetCellWidth="5" android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical" android:minResizeWidth="240dp" android:minResizeHeight="74dp"
+    android:widgetCategory="home_screen" android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/khushu_jamaat"
+    android:previewImage="@drawable/khushu_widget_preview"
+    android:previewLayout="@layout/khushu_widget_preview"
+    android:description="@string/khushu_widget_description" />

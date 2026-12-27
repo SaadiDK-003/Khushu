@@ -1,7 +1,12 @@
+import { Notice } from "./Notice";
+import { Icon } from "./art";
+import { silence } from "../../modules/prayer-silence";
+import { editMode, editReview, updateConfirmed } from "../domain/editSilence";
+import { SilenceContext } from "./useSilence";
 import type { Scope } from "../domain/special";
 import { Stepper } from "./Stepper";
 import { initialDuration, planWindow } from "../domain/daily";
-import { useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { View, Pressable, Platform, Switch } from "react-native";
 import DateTimePicker, {
   DateTimePickerAndroid,
@@ -80,31 +85,47 @@ export function PlanEditor({
   settings,
   row,
   saved,
+  suggestion,
   scope = "regular",
+  durationOnly = false,
+  onDraft,
   close,
 }: {
   date: string;
   settings: Settings;
   row: Entry;
   saved?: Plan;
+  suggestion?: string;
   scope?: Scope;
+  durationOnly?: boolean;
+  onDraft?: (plan: Plan) => void;
   close: () => void;
 }) {
   const { colors: c, lang } = useUI(),
     t = words[lang];
-  const special = usePreferences((s) => s.data?.special?.[settings.city]);
+  const controls = useContext(SilenceContext);
+  const status = controls?.status;
+  const data = usePreferences((s) => s.data);
+  const special = data?.special?.[settings.city];
+  const saving = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const saveSpecial = usePreferences((s) => s.saveSpecial);
   const friday = scope === "jumuah",
     seasonal = scope === "ramadan";
-  const canRemove = seasonal ? !!special?.ramadan?.overrides[row.id] : !!saved;
+  const canRemove = onDraft
+    ? false
+    : seasonal
+      ? !!special?.ramadan?.overrides[row.id]
+      : !!saved;
   const removeTitle = seasonal
     ? "Use regular schedule"
     : friday
       ? "Remove Jummah"
       : t.remove;
-  const [jamaat, set] = useState(saved?.jamaat);
+  const [jamaat, set] = useState(suggestion ?? saved?.jamaat);
   const [mode, chooseMode] = useState<"fixed" | "beginning" | "delay">(
-    saved?.offset === undefined
+    suggestion || saved?.offset === undefined
       ? "fixed"
       : saved.offset === 0
         ? "beginning"
@@ -174,17 +195,19 @@ export function PlanEditor({
   }
   const common = { lead, duration, useDefault: linked };
   const plan: Plan | undefined =
-    mode === "fixed"
-      ? jamaat
-        ? { ...common, jamaat }
-        : undefined
-      : mode === "beginning"
-        ? { ...common, offset: 0 }
-        : source === "calculated"
-          ? { ...common, offset: delay }
-          : manual && azaan
-            ? { ...common, azaan, offset: delay }
-            : undefined;
+    durationOnly && saved
+      ? { ...saved, duration, useDefault: linked }
+      : mode === "fixed"
+        ? jamaat
+          ? { ...common, jamaat }
+          : undefined
+        : mode === "beginning"
+          ? { ...common, offset: 0 }
+          : source === "calculated"
+            ? { ...common, offset: delay }
+            : manual && azaan
+              ? { ...common, azaan, offset: delay }
+              : undefined;
   function windowForDay() {
     if (!plan) return;
     try {
@@ -201,8 +224,45 @@ export function PlanEditor({
       format(ms) + (d === date ? "" : " · " + (d < date ? t.before : t.after))
     );
   }
+  const excluded = data?.excluded?.[settings.city];
+  const skipped = !!excluded?.includes(row.id);
+  const action =
+    !onDraft && lang === "en" && silence && !controls?.failed
+      ? editMode(
+          status,
+          {
+            settings,
+            plans: data?.plans[settings.city] ?? {},
+            special,
+            excluded,
+          },
+          remove,
+        )
+      : "save";
+  const update = !skipped && action === "update";
   function save() {
+    if (saving.current || controls?.busy) return;
+    if (
+      data !== usePreferences.getState().data ||
+      (durationOnly &&
+        saved !==
+          (friday
+            ? special?.jumuah
+            : seasonal
+              ? special?.ramadan?.overrides[row.id]
+              : data?.plans[settings.city]?.[row.id]))
+    ) {
+      fail(true);
+      return;
+    }
     try {
+      if (onDraft) {
+        if (plan) {
+          onDraft(plan);
+          close();
+        }
+        return;
+      }
       if (!remove && !plan) return;
       const updated = remove ? undefined : plan;
       if (friday) saveSpecial(settings.city, { ...special, jumuah: updated });
@@ -216,10 +276,179 @@ export function PlanEditor({
           ramadan: { ...special.ramadan, overrides },
         });
       } else store(row.id, updated);
-      close();
+      const bridge = silence;
+      if (!update || !controls || !status || !bridge) {
+        close();
+        return;
+      }
+      saving.current = true;
+      setPending(true);
+      void controls.run(async () => {
+        try {
+          const latest = usePreferences.getState().data;
+          if (!latest) throw Error("Preferences unavailable");
+          const review = editReview(
+            status,
+            {
+              settings: latest.settings,
+              plans: latest.plans[settings.city] ?? {},
+              special: latest.special?.[settings.city],
+              excluded: latest.excluded?.[settings.city],
+            },
+            Date.now(),
+          );
+          if (!review) {
+            setUnconfirmed(true);
+            return;
+          }
+          const result = await bridge.publishDaily(JSON.stringify(review));
+          if (updateConfirmed(result, review)) close();
+          else setUnconfirmed(true);
+          return result;
+        } catch {
+          setUnconfirmed(true);
+          controls.refresh();
+        } finally {
+          saving.current = false;
+          setPending(false);
+        }
+      });
     } catch {
       fail(true);
     }
+  }
+  if (unconfirmed)
+    return (
+      <Sheet
+        title={durationOnly ? "Duration saved" : "Jamaat saved"}
+        close={close}
+      >
+        <Copy>
+          Check your quiet times in Silence. Your previous schedule may still be
+          in use.
+        </Copy>
+        <Action
+          title="Review in Silence"
+          press={() => {
+            close();
+            controls?.openSilence();
+          }}
+        />
+      </Sheet>
+    );
+  if (durationOnly && saved) {
+    const label = friday
+      ? t.jumuah
+      : (seasonal ? "Ramadan · " : "") + t[row.id];
+    const unchanged =
+      duration === saved.duration && linked === !!saved.useDefault;
+    return (
+      <Sheet
+        title={label + " · Silence"}
+        busy={pending}
+        close={() => {
+          if (!saving.current) close();
+        }}
+      >
+        <Copy color={c.muted} size={15}>
+          {settings.city} · {dateLabel(date, lang)}
+        </Copy>
+        <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
+          {[5, 10, 15, 20].map((n) => (
+            <Pressable
+              key={n}
+              accessibilityRole="button"
+              accessibilityState={{ selected: duration === n }}
+              onPress={() => {
+                link(false);
+                length(n);
+              }}
+              style={[
+                styles.tap,
+                {
+                  flexGrow: 1,
+                  paddingHorizontal: 10,
+                  borderRadius: 14,
+                  backgroundColor: duration === n ? c.button : c.tint,
+                },
+              ]}
+            >
+              <Copy
+                bold
+                size={15}
+                color={duration === n ? c.buttonText : c.accent}
+              >
+                {n} min
+              </Copy>
+            </Pressable>
+          ))}
+        </View>
+        <Stepper
+          label="After Jamaat"
+          value={duration}
+          min={1}
+          max={120}
+          change={(fn) => {
+            link(false);
+            length(fn(duration));
+          }}
+        />
+        {scope === "regular" && (
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Copy size={15}>Use default · {standard} min</Copy>
+            </View>
+            <Switch
+              accessibilityLabel="Use default duration"
+              style={{ minWidth: 48, minHeight: 48 }}
+              value={linked}
+              onValueChange={(value) => {
+                if (!value) length(standard);
+                link(value);
+              }}
+              trackColor={{ true: c.button, false: c.line }}
+              thumbColor={linked ? c.buttonText : c.muted}
+            />
+          </View>
+        )}
+        {interval ? (
+          <Notice icon="quiet" tone="info" title="Quiet period">
+            {stamp(interval.start)} – {stamp(interval.end)}
+          </Notice>
+        ) : (
+          <Notice icon="clockAlert">{t.clockError}</Notice>
+        )}
+        {action === "active" && (
+          <Copy size={14} color={c.muted}>
+            This quiet period will continue. Apply your changes in Silence when
+            it ends.
+          </Copy>
+        )}
+        {action === "review" && (
+          <Copy size={14} color={c.muted}>
+            Review the new schedule in Silence after saving.
+          </Copy>
+        )}
+        {error && (
+          <Notice icon="issue" tone="problem">
+            {t.failure}
+          </Notice>
+        )}
+        <Action
+          press={save}
+          disabled={
+            !interval || unchanged || pending || !!controls?.busy || skipped
+          }
+          title={
+            pending
+              ? "Saving…"
+              : update
+                ? "Save & update silence"
+                : "Save duration"
+          }
+        />
+      </Sheet>
+    );
   }
   return (
     <Sheet
@@ -230,7 +459,10 @@ export function PlanEditor({
             ? t.ramadan + " · " + t[row.id]
             : t[row.id] + " · " + t.jamaat
       }
-      close={close}
+      busy={pending}
+      close={() => {
+        if (!saving.current) close();
+      }}
     >
       <Copy color={c.muted} size={15}>
         {settings.city} · {dateLabel(date, lang)}
@@ -256,6 +488,12 @@ export function PlanEditor({
         <Copy>{t.begins}</Copy>
         <Copy bold>{format(row.ms)}</Copy>
       </View>
+      {suggestion && mode === "fixed" && jamaat === suggestion && (
+        <Notice tone="info" icon="clock">
+          Based on the week ahead. Once saved, this time stays fixed until you
+          change it.
+        </Notice>
+      )}
       <Choices
         label={t.jamaat}
         options={["fixed", "beginning", "delay"] as const}
@@ -346,11 +584,28 @@ export function PlanEditor({
         </>
       )}
       {anchor !== undefined && anchor < row.ms && (
-        <Copy color={c.warning}>{t.warning}</Copy>
+        <Notice
+          icon="clockAlert"
+          title={lang === "en" ? "Jamaat is before prayer starts" : undefined}
+        >
+          {lang === "en"
+            ? "Check your mosque’s time before saving."
+            : t.warning}
+        </Notice>
       )}
-      {interval === null && <Copy color={c.warning}>{t.clockError}</Copy>}
-      {error && <Copy color={c.warning}>{t.failure}</Copy>}
-      {!remove && interval && (
+      {interval === null && <Notice icon="clockAlert">{t.clockError}</Notice>}
+      {error && (
+        <Notice icon="issue" tone="problem">
+          {t.failure}
+        </Notice>
+      )}
+      {!remove && interval && skipped && lang === "en" && (
+        <Notice icon="info" tone="info">
+          This prayer isn’t selected for daily silence. Change it in Silence →
+          Choose prayers.
+        </Notice>
+      )}
+      {!remove && interval && !skipped && (
         <>
           <Stepper
             label={t.lead}
@@ -379,7 +634,8 @@ export function PlanEditor({
                 style={{ minHeight: 48, minWidth: 48 }}
                 value={linked}
                 onValueChange={link}
-                trackColor={{ true: c.accent }}
+                trackColor={{ true: c.button, false: c.line }}
+                thumbColor={linked ? c.buttonText : c.muted}
               />
             </View>
           )}
@@ -421,37 +677,83 @@ export function PlanEditor({
               change={length}
             />
           )}
-          <View
-            style={{
-              borderTopColor: c.line,
-              borderTopWidth: 1,
-              paddingTop: 14,
-              gap: 9,
-            }}
-          >
-            <Copy bold size={18}>
-              {t.quiet}
-            </Copy>
-            {(["start", "end"] as const).map((k) => (
-              <View
-                key={k}
-                style={[
-                  styles.row,
-                  { justifyContent: "space-between", flexWrap: "wrap" },
-                ]}
-              >
-                <Copy color={c.muted}>{t[k]}</Copy>
-                <Copy bold>{stamp(interval[k])}</Copy>
+          {update ? (
+            <View
+              style={{
+                backgroundColor: c.tint,
+                borderRadius: 16,
+                padding: 14,
+                gap: 5,
+              }}
+            >
+              <View style={styles.row}>
+                <Icon name="quiet" color={c.accent} size={18} />
+                <Copy bold size={15}>
+                  Quiet period
+                </Copy>
               </View>
-            ))}
-          </View>
+              <Copy size={18} bold>
+                {stamp(interval.start)} – {stamp(interval.end)}
+              </Copy>
+            </View>
+          ) : (
+            <View
+              style={{
+                borderTopColor: c.line,
+                borderTopWidth: 1,
+                paddingTop: 14,
+                gap: 9,
+              }}
+            >
+              <Copy bold size={18}>
+                {t.quiet}
+              </Copy>
+              {(["start", "end"] as const).map((k) => (
+                <View
+                  key={k}
+                  style={[
+                    styles.row,
+                    { justifyContent: "space-between", flexWrap: "wrap" },
+                  ]}
+                >
+                  <Copy color={c.muted}>{t[k]}</Copy>
+                  <Copy bold>{stamp(interval[k])}</Copy>
+                </View>
+              ))}
+            </View>
+          )}
         </>
       )}
-      <Copy size={14} color={c.muted}>
-        {t.note}
-      </Copy>
+      {onDraft || skipped ? null : lang !== "en" ? (
+        <Copy size={14} color={c.muted}>
+          {t.note}
+        </Copy>
+      ) : action === "active" ? (
+        <Copy size={14} color={c.muted}>
+          This quiet period will continue. Apply changes in Silence when it
+          ends.
+        </Copy>
+      ) : action === "review" || (status?.dailyEnabled && !update) ? (
+        <Copy size={14} color={c.muted}>
+          Save your timetable here, then review changes in Silence.
+        </Copy>
+      ) : null}
       {(interval || remove) && (
-        <Action press={save} title={remove ? removeTitle : t.save} />
+        <Action
+          press={save}
+          disabled={pending || !!controls?.busy}
+          title={
+            onDraft
+              ? "Done"
+              : pending
+                ? "Saving…"
+                : remove
+                  ? removeTitle
+                  : update
+                    ? "Save & update silence"
+                    : t.save
+          }
+        />
       )}
       {canRemove && (
         <Pressable

@@ -8,7 +8,9 @@ export function Sheet({
   title,
   close,
   children,
+  busy = false,
 }: {
+  busy?: boolean;
   title: string;
   close: () => void;
   children: ReactNode;
@@ -41,6 +43,7 @@ export function Sheet({
           style={{ flex: 1, width: "100%" }}
         />
         <ScrollView
+          pointerEvents={busy ? "none" : "auto"}
           style={{
             flexGrow: 0,
             maxWidth: 550,

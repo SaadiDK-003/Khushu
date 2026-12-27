@@ -1,8 +1,14 @@
+import { useJamaatWidget } from "../data/widget";
+import { ReminderTest } from "../features/PrayerReminders";
+import { useReminderSync } from "../data/reminders";
+import { StatusBar } from "expo-status-bar";
+import { Notice } from "../features/Notice";
 import { Sheet } from "../features/Sheet";
 import { PrayerDashboard, SettingsScreen } from "../features/prayerDashboard";
 import { words } from "../features/prayerLabels";
-import { useState } from "react";
+import { type ComponentRef, memo, useCallback, useRef, useState } from "react";
 import {
+  Platform,
   Pressable,
   ScrollView,
   View,
@@ -10,6 +16,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Launch } from "../features/Launch";
 import { useFonts } from "expo-font";
 import { useLocales } from "expo-localization";
 import Storage from "expo-sqlite/kv-store";
@@ -19,24 +26,38 @@ import { NotoNaskhArabic_600SemiBold as ar } from "@expo-google-fonts/noto-naskh
 import { NotoNastaliqUrdu_600SemiBold as ur } from "@expo-google-fonts/noto-nastaliq-urdu/600SemiBold";
 import { silence } from "../../modules/prayer-silence";
 import { sessionView } from "../domain/session";
-import { preview } from "../domain/windows";
+import { preview, testDurations, type TestDuration } from "../domain/windows";
 import { translations } from "../features/labels";
-import { useSilence } from "../features/useSilence";
+import { SilenceContext, useSilence } from "../features/useSilence";
+import { DailySilence } from "../features/DailySilence";
 import { Access } from "../features/access";
-import { Mark, Icon } from "../features/art";
+import { Mark as BrandMark, Icon as DashboardIcon } from "../features/art";
 import {
   Action,
   Appearance,
   Copy,
-  Horizon,
   styles,
   themes,
   useTimeFormat,
   useUI,
+  type ThemeMode,
   type Language,
 } from "../features/presentation";
 
+const Mark = memo(BrandMark);
+const Icon = memo(DashboardIcon);
 const languages = { en: "English", ur: "اردو", ar: "العربية" };
+const themeKey = "khushu.theme";
+function readTheme(): ThemeMode {
+  try {
+    const value = Storage.getItemSync(themeKey);
+    if (value === "light" || value === "dark") return value;
+  } catch {
+    console.warn("Could not read the theme preference.");
+  }
+  return "system";
+}
+
 const languageKey = "khushu.language";
 function preference() {
   try {
@@ -47,11 +68,28 @@ function preference() {
   }
 }
 export default function Home() {
-  const [fonts] = useFonts({ en, bold, ar, ur });
+  useReminderSync();
+  useJamaatWidget();
+  const [opening, setOpening] = useState(true);
+  const finish = useCallback(() => setOpening(false), []);
+  const [fonts, fontError] = useFonts({ en, bold, ar, ur });
   const system = useLocales()[0]?.languageCode;
   const [chosen, choose] = useState<Language | undefined>(preference);
   const lang = chosen ?? (system === "ar" || system === "ur" ? system : "en");
-  const colors = themes[useColorScheme() === "dark" ? "dark" : "light"];
+  const [mode, selectMode] = useState<ThemeMode>(readTheme);
+  const deviceTheme = useColorScheme();
+  const theme =
+    mode === "system" ? (deviceTheme === "dark" ? "dark" : "light") : mode;
+  const colors = themes[theme];
+  function setMode(next: ThemeMode) {
+    selectMode(next);
+    try {
+      if (next === "system") Storage.removeItemSync(themeKey);
+      else Storage.setItemSync(themeKey, next);
+    } catch {
+      console.warn("Theme changed for this session only.");
+    }
+  }
   function change(next?: Language) {
     choose(next);
     try {
@@ -61,9 +99,13 @@ export default function Home() {
       console.warn("Language changed for this session only.");
     }
   }
+  // Font errors fall back to system text so the app remains usable.
+  if (!fonts && !fontError) return null;
   return (
-    <Appearance.Provider value={{ fonts, colors, lang }}>
+    <Appearance.Provider value={{ fonts, colors, lang, mode, setMode }}>
+      <StatusBar style={theme === "dark" ? "light" : "dark"} />
       <Dashboard chosen={chosen} change={change} />
+      {opening && <Launch finish={finish} />}
     </Appearance.Provider>
   );
 }
@@ -76,21 +118,46 @@ function Dashboard({
 }) {
   const { colors: c, lang } = useUI(),
     t = translations[lang];
-  const { width, fontScale } = useWindowDimensions();
-  const [tab, go] = useState<"prayers" | "silence" | "settings">("prayers");
+  const { width, height, fontScale } = useWindowDimensions();
+  const [tab, setTab] = useState<"prayers" | "silence" | "settings">("prayers");
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  function go(next: typeof tab) {
+    if (next === tab) return;
+    // Preserve the shared header while opening each screen at the top.
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    setTab(next);
+  }
+  const showTagline = tab === "prayers" && height > 810;
   const controls = useSilence();
   const { status: s, failed, busy, run } = controls;
-  const [duration, select] = useState<10 | 15>(10);
+  const [duration, select] = useState<TestDuration>(1);
   const [review, show] = useState<ReturnType<typeof preview>>();
+  const [developer, setDeveloper] = useState(false);
   const [picker, pick] = useState(false);
   const format = useTimeFormat();
   const bridge = silence;
+  const daily = !!s?.dailyEnabled;
   const view = sessionView(s);
   const { ready } = view;
   const canStop = view.canStop || failed;
-  const problem = failed ? t.failed : s?.error ? t[s.error] : undefined;
+  const request = lang === "en" ? view.request : null;
+  const problem = failed
+    ? t.failed
+    : s?.error && !request
+      ? t[s.error]
+      : undefined;
   const compact = width / fontScale < 300;
-  const heading = failed ? t.unknown : t[view.heading];
+  const heading = failed
+    ? t.unknown
+    : request === "active"
+      ? "Silence requested"
+      : request === "inactive"
+        ? s?.cancelled
+          ? s.dailySource
+            ? "Daily silence off"
+            : "Test cancelled"
+          : "Stop requested"
+        : t[view.heading];
   const stamp = (ms: number) =>
     new Date(ms).toLocaleDateString(lang, { day: "numeric", month: "short" }) +
     " · " +
@@ -117,7 +184,7 @@ function Dashboard({
       style={{ flex: 1, backgroundColor: c.bg }}
     >
       <ScrollView
-        key={tab}
+        ref={scroll}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={{
@@ -125,10 +192,10 @@ function Dashboard({
           width: "100%",
           maxWidth: 560,
           alignSelf: "center",
-          gap: tab === "silence" ? 17 : 12,
+          gap: tab === "settings" ? 10 : 12,
           paddingHorizontal: width < 360 ? 14 : 20,
           paddingTop: 10,
-          paddingBottom: 24,
+          paddingBottom: showTagline ? 24 : 12,
         }}
       >
         <View
@@ -139,8 +206,13 @@ function Dashboard({
         >
           <View style={[styles.row, { flexShrink: 1 }]}>
             <Mark color={c.accent} />
-            <Copy language="en" bold size={25} heading>
-              Khushu
+            <Copy
+              language={tab === "settings" ? lang : "en"}
+              bold
+              size={25}
+              heading
+            >
+              {tab === "settings" ? words[lang].settings : "Khushu"}
             </Copy>
           </View>
           <Pressable
@@ -167,151 +239,27 @@ function Dashboard({
             <Icon name="down" size={16} color={c.accent} />
           </Pressable>
         </View>
-        {tab === "silence" && <Horizon />}
-        {(tab === "silence" || canStop) && (
-          <View
-            style={[
-              styles.panel,
-              { backgroundColor: c.surface, borderColor: c.line },
-            ]}
-          >
-            <View style={[styles.row, { gap: 13 }]}>
-              <View style={[styles.round, { backgroundColor: c.tint }]}>
-                <Icon name="quiet" color={c.accent} size={24} />
-              </View>
-              <View
-                style={{ flex: 1, gap: 2 }}
-                accessibilityLiveRegion="polite"
-              >
-                <Copy heading bold size={21}>
-                  {heading}
-                </Copy>
-                {!canStop && (
-                  <Copy color={c.muted} size={15}>
-                    {bridge && !s ? t.loading : t.starts}
-                  </Copy>
-                )}
-              </View>
-            </View>
-            {problem && <Copy color={c.warning}>{problem}</Copy>}
-            {view.showTimes && s && times(s)}
-            {canStop && bridge ? (
-              <>
-                <Action
-                  disabled={busy}
-                  press={() => void run(() => bridge.endCurrentWindow())}
-                  title={t[view.stopLabel]}
-                />
-                {(problem || !ready || s?.state === "unknown") && (
-                  <Copy size={14} color={c.muted}>
-                    {t.recovery}
-                  </Copy>
-                )}
-              </>
-            ) : (
-              <>
-                <View
-                  style={{ flexDirection: compact ? "column" : "row", gap: 10 }}
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel={t.length}
-                >
-                  {([10, 15] as const).map((n) => {
-                    const selected = n === duration;
-                    return (
-                      <Pressable
-                        key={n}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: selected }}
-                        onPress={() => select(n)}
-                        android_ripple={{ color: "#9CAFA759" }}
-                        style={[
-                          styles.row,
-                          {
-                            flex: compact ? undefined : 1,
-                            justifyContent: "center",
-                            minHeight: 54,
-                            padding: 9,
-                            gap: 8,
-                            borderRadius: 16,
-                            backgroundColor: selected ? c.tint : c.surface,
-                            borderWidth: 1.5,
-                            borderColor: selected ? c.accent : c.line,
-                          },
-                        ]}
-                      >
-                        <View
-                          style={{
-                            width: 19,
-                            height: 19,
-                            borderRadius: 10,
-                            backgroundColor: selected
-                              ? c.accent
-                              : "transparent",
-                            borderWidth: 1.5,
-                            borderColor: selected ? c.accent : c.muted,
-                            justifyContent: "center",
-                            alignItems: "center",
-                          }}
-                        >
-                          {selected && (
-                            <Icon name="check" color={c.surface} size={15} />
-                          )}
-                        </View>
-                        <Copy
-                          size={17}
-                          bold
-                          color={selected ? c.accent : c.ink}
-                        >
-                          {n.toLocaleString(lang)} {t.min}
-                        </Copy>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Action
-                  arrow
-                  disabled={busy}
-                  title={t.review}
-                  press={() => show(preview(duration, Date.now))}
-                />
-              </>
-            )}
-          </View>
+        <SilenceContext.Provider
+          value={{ ...controls, openSilence: () => go("silence") }}
+        >
+          {tab === "silence" && (
+            <DailySilence
+              controls={controls}
+              openPrayers={() => go("prayers")}
+            />
+          )}
+          {tab === "prayers" && (
+            <PrayerDashboard openSilence={() => go("silence")} />
+          )}
+          {tab === "settings" && (
+            <SettingsScreen developer={() => setDeveloper(true)} />
+          )}
+        </SilenceContext.Provider>
+        {showTagline && (
+          <Copy color={c.muted} center size={14}>
+            {t.tagline}
+          </Copy>
         )}
-        {tab === "prayers" && <PrayerDashboard />}
-        {tab === "prayers" && bridge && !canStop && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => go("silence")}
-            style={[
-              styles.row,
-              {
-                minHeight: 52,
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-              },
-            ]}
-          >
-            <Copy bold>
-              {!s
-                ? t.loading
-                : (problem ??
-                  (view.canSchedule
-                    ? words[lang].testReady
-                    : s.state === "disabled" || s.state === "missing"
-                      ? t[s.state]
-                      : t.access))}
-            </Copy>
-            <Copy color={c.accent}>
-              {view.canSchedule ? words[lang].silence : words[lang].fix}
-            </Copy>
-          </Pressable>
-        )}
-        {tab === "settings" && <SettingsScreen />}
-        {tab === "silence" && <Access {...controls} />}
-        <Copy color={c.muted} center size={14}>
-          {t.tagline}
-        </Copy>
       </ScrollView>
       <View
         style={{
@@ -354,6 +302,186 @@ function Dashboard({
           </Pressable>
         ))}
       </View>
+      {developer && (
+        <Sheet
+          title={lang === "en" ? "Developer settings" : t.details}
+          close={() => setDeveloper(false)}
+        >
+          {lang === "en" && Platform.OS === "android" && <ReminderTest />}
+          {daily ? (
+            <>
+              <Copy>
+                The one-time silence test is available when daily silence is
+                off.
+              </Copy>
+              {s.through && (
+                <Copy color={c.muted}>Calculated through {s.through}</Copy>
+              )}
+            </>
+          ) : (
+            <View
+              style={[
+                styles.panel,
+                { backgroundColor: c.surface, borderColor: c.line },
+              ]}
+            >
+              <View style={[styles.row, { gap: 13 }]}>
+                <View style={[styles.round, { backgroundColor: c.tint }]}>
+                  <Icon name="quiet" color={c.accent} size={24} />
+                </View>
+                <View
+                  style={{ flex: 1, gap: 2 }}
+                  accessibilityLiveRegion="polite"
+                >
+                  <Copy heading bold size={21}>
+                    {lang === "en" &&
+                    view.heading === "title" &&
+                    !failed &&
+                    !request
+                      ? "Test silence"
+                      : heading}
+                  </Copy>
+                  {!canStop && !request && (
+                    <Copy color={c.muted} size={15}>
+                      {bridge && !s
+                        ? t.loading
+                        : duration === 1
+                          ? t.quickStart
+                          : t.starts}
+                    </Copy>
+                  )}
+                </View>
+              </View>
+              {problem && (
+                <Notice icon="shield" tone="problem">
+                  {problem}
+                </Notice>
+              )}
+              {request && (
+                <Copy color={c.muted} size={15}>
+                  {request === "active"
+                    ? "Khushu asked Android to silence calls. This phone can’t confirm the rule’s status."
+                    : "Khushu asked Android to turn off its rule. This phone can’t confirm the change."}
+                </Copy>
+              )}
+              {view.releaseRequested && bridge && (
+                <View style={{ gap: 6 }}>
+                  <Copy color={c.muted} size={14}>
+                    {t.recovery}
+                  </Copy>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => void run(() => bridge.endCurrentWindow())}
+                    style={styles.tap}
+                  >
+                    <Copy bold color={c.accent}>
+                      {lang === "en" ? "Retry stop" : t.stop}
+                    </Copy>
+                  </Pressable>
+                  {lang === "en" && (
+                    <Copy heading bold>
+                      New test · {duration === 1 ? t.quickStart : t.starts}
+                    </Copy>
+                  )}
+                </View>
+              )}
+              {view.showTimes && s && times(s)}
+              {canStop && bridge ? (
+                <>
+                  <Action
+                    disabled={busy}
+                    press={() => void run(() => bridge.endCurrentWindow())}
+                    title={t[view.stopLabel]}
+                  />
+                  {(problem ||
+                    !ready ||
+                    (s?.state === "unknown" &&
+                      !request &&
+                      view.heading !== "scheduled")) && (
+                    <Copy size={14} color={c.muted}>
+                      {t.recovery}
+                    </Copy>
+                  )}
+                </>
+              ) : (
+                <>
+                  <View
+                    style={{
+                      flexDirection: compact ? "column" : "row",
+                      flexWrap: "wrap",
+                      gap: 10,
+                    }}
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel={t.length}
+                  >
+                    {testDurations.map((n) => {
+                      const selected = n === duration;
+                      return (
+                        <Pressable
+                          key={n}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: selected }}
+                          onPress={() => select(n)}
+                          android_ripple={{ color: "#9CAFA759" }}
+                          style={[
+                            styles.row,
+                            {
+                              flexBasis: compact ? undefined : "45%",
+                              flexGrow: compact ? 0 : 1,
+                              justifyContent: "center",
+                              minHeight: 54,
+                              padding: 9,
+                              gap: 8,
+                              borderRadius: 16,
+                              backgroundColor: selected ? c.tint : c.surface,
+                              borderWidth: 1.5,
+                              borderColor: selected ? c.accent : c.line,
+                            },
+                          ]}
+                        >
+                          <View
+                            style={{
+                              width: 19,
+                              height: 19,
+                              borderRadius: 10,
+                              backgroundColor: selected
+                                ? c.accent
+                                : "transparent",
+                              borderWidth: 1.5,
+                              borderColor: selected ? c.accent : c.muted,
+                              justifyContent: "center",
+                              alignItems: "center",
+                            }}
+                          >
+                            {selected && (
+                              <Icon name="check" color={c.surface} size={15} />
+                            )}
+                          </View>
+                          <Copy
+                            size={17}
+                            bold
+                            color={selected ? c.accent : c.ink}
+                          >
+                            {n.toLocaleString(lang)} {t.min}
+                          </Copy>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Action
+                    arrow
+                    disabled={busy}
+                    title={t.review}
+                    press={() => show(preview(duration, Date.now))}
+                  />
+                </>
+              )}
+            </View>
+          )}
+          <Access {...controls} />
+        </Sheet>
+      )}
       {picker && (
         <Sheet title={t.language} close={() => pick(false)}>
           {([undefined, "en", "ur", "ar"] as const).map((code) => (

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   planWindow,
+  regularReview,
   upcoming,
   withDuration,
   occurrences,
@@ -201,4 +202,34 @@ test("fixed Azaan is independent of calculation, Jamaat and quiet lead", () => {
       fajr: { ...plan, azaan: "01:30" },
     }),
   );
+});
+
+test("regular Friday review keeps Dhuhr, separates mosque and calculated times and leaves unset prayers empty", () => {
+  const plans = {
+    dhuhr,
+    asr: { azaan: "16:15", offset: 15, lead: 0, duration: 15 },
+    maghrib: { offset: 2, lead: 0, duration: 15 },
+    isha: { offset: 0, lead: 0, duration: 15 },
+  };
+  const [fajr, noon, asr, maghrib, isha] = regularReview(
+    city,
+    "2026-12-25",
+    plans,
+  );
+  assert.equal(fajr.timing, undefined);
+  assert.equal(clock(noon.timing.anchor), "13:30");
+  assert.equal(noon.timing.mosqueTime, undefined);
+  assert.equal(clock(asr.timing.mosqueTime), "16:15");
+  assert.equal(clock(asr.timing.anchor), "16:30");
+  assert.equal(maghrib.timing.anchor, maghrib.row.ms + 120000);
+  assert.equal(maghrib.timing.mosqueTime, undefined);
+  assert.equal(isha.timing.anchor, isha.row.ms);
+});
+
+test("a skipped London clock keeps its editor and does not hide other Jamaats", () => {
+  const fajr = { ...dhuhr, jamaat: "01:30" };
+  const rows = regularReview(preset("London"), "2026-03-29", { fajr, dhuhr });
+  assert.equal(rows[0].timing, null);
+  assert.equal(rows[0].plan, fajr);
+  assert.ok(rows[1].timing);
 });

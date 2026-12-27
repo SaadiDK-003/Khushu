@@ -92,43 +92,83 @@ export function upcoming(
   plans: Plans,
   now: number,
   special?: Special,
+  excluded: PrayerId[] = [],
+) {
+  return prepareUpcoming(
+    settings,
+    plans,
+    dateAt(now, settings.city),
+    special,
+    excluded,
+  )(now);
+}
+
+// Resolve the expensive local clocks once per city date. The caller still
+// selects against the current instant, including after a backwards clock jump.
+export function prepareUpcoming(
+  settings: Settings,
+  plans: Plans,
+  today: string,
+  special?: Special,
+  excluded: PrayerId[] = [],
 ) {
   if (
     !Object.keys(plans).length &&
     !special?.jumuah &&
     !special?.ramadan?.enabled
   )
-    return;
-  const today = dateAt(now, settings.city);
-  const days = [-1, 0, 1, 2].flatMap((offset) =>
+    return () => undefined;
+  const nearby = [-1, 0, 1, 2].flatMap((offset) =>
     occurrences(settings, move(today, offset), plans, special),
   );
-  // A Friday-only plan may have no daily occurrence in the next two days.
-  if (special?.jumuah && !days.some((day) => day.anchor > now)) {
-    for (let i = 3; i <= 8; i++) {
-      days.push(...occurrences(settings, move(today, i), plans, special));
-    }
-  }
-  const next = days
-    .filter((item) => item.anchor > now)
-    .sort((a, b) => a.anchor - b.anchor)[0];
-  if (!next) return;
-  // If the next Jamaat is tomorrow, keep today's preview through its end.
-  const ongoing =
-    dateAt(next.anchor, settings.city) > today
-      ? days
-          .filter(
-            (item) =>
-              item.anchor <= now &&
-              now < item.end &&
-              dateAt(item.anchor, settings.city) === today,
+  return (now: number) => {
+    // A Friday-only plan may have no daily occurrence in the next two days.
+    const days =
+      special?.jumuah && !nearby.some((day) => day.anchor > now)
+        ? nearby.concat(
+            [3, 4, 5, 6, 7, 8].flatMap((offset) =>
+              occurrences(settings, move(today, offset), plans, special),
+            ),
           )
-          .sort((a, b) => b.anchor - a.anchor)[0]
-      : undefined;
-  const display = ongoing ?? next;
-  const session = merge(days).find(
-    (w) => w.start <= display.anchor && display.anchor < w.end,
-  );
-  if (!session) return;
-  return { next, display, session };
+        : nearby;
+    const next = days
+      .filter((item) => item.anchor > now)
+      .sort((a, b) => a.anchor - b.anchor)[0];
+    if (!next) return;
+    // If the next Jamaat is tomorrow, keep today's preview through its end.
+    const ongoing =
+      dateAt(next.anchor, settings.city) > today
+        ? days
+            .filter(
+              (item) =>
+                !excluded.includes(item.id) &&
+                item.anchor <= now &&
+                now < item.end &&
+                dateAt(item.anchor, settings.city) === today,
+            )
+            .sort((a, b) => b.anchor - a.anchor)[0]
+        : undefined;
+    const display = ongoing ?? next;
+    const session = merge(
+      days.filter((item) => !excluded.includes(item.id)),
+    ).find((w) => w.start <= display.anchor && display.anchor < w.end);
+    return { next, display, session };
+  };
+}
+
+// Keep the regular timetable editable even on Fridays and during Ramadan.
+export function regularReview(settings: Settings, date: string, plans: Plans) {
+  return calculate(settings, date).map((row) => {
+    const plan = plans[row.id];
+    if (!plan) return { row, plan, timing: undefined };
+    try {
+      const { anchor } = planWindow(settings, date, row, plan);
+      const mosqueTime =
+        plan.azaan === undefined ? undefined : anchor - plan.offset * 60000;
+      return { row, plan, timing: { anchor, mosqueTime } };
+    } catch {
+      // A local clock can be invalid on a DST change. Keep the row editable.
+      return { row, plan, timing: null };
+    }
+  });
 }

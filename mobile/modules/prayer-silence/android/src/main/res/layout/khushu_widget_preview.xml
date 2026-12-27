@@ -1,0 +1,5 @@
+<!-- Picker only. Never show sample prayer times in an installed widget. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:scaleType="fitCenter" android:contentDescription="@string/khushu_widget_description"
+    android:src="@drawable/khushu_widget_preview" />

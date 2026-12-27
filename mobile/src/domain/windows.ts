@@ -86,7 +86,12 @@ export function current(
   );
 }
 
-export function preview(duration: 10 | 15, clock: () => number) {
-  const start = clock() + 120000;
+export const testDurations = [1, 2, 3, 10, 15] as const;
+export type TestDuration = (typeof testDurations)[number];
+
+export function preview(duration: TestDuration, clock: () => number) {
+  if (!testDurations.includes(duration))
+    throw new RangeError("Invalid test duration");
+  const start = clock() + (duration === 1 ? 60000 : 120000);
   return { start, end: start + duration * 60000 };
 }

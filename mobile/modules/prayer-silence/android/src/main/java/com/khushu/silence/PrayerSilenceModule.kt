@@ -1,6 +1,7 @@
 package com.khushu.silence
 
 import java.lang.ref.WeakReference
+import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -18,10 +19,20 @@ class PrayerSilenceModule : Module() {
       StatusUpdates.listener = { status -> module.get()?.sendEvent("onStatus", status) }
     }
     OnStopObserving("onStatus") { StatusUpdates.listener = null }
+    // A read-only UI check. Never run schedule reconciliation for a battery query.
+    AsyncFunction("isBackgroundRestricted") {
+      context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
+    }
     AsyncFunction("getStatus") { Scheduler(context).run() }
     AsyncFunction("replaceSchedule") { start: Double, end: Double ->
       Scheduler(context).run(Window(start.toLong(), end.toLong(), false))
     }
+    AsyncFunction("publishDaily") { review: String -> Scheduler(context).run(review = review) }
+    AsyncFunction("changePause") { mode: String, revision: Double, start: Double, seenAt: Double ->
+      Scheduler(context).run(pause = PauseChoice(mode, revision.toLong(), start.toLong(), seenAt.toLong()))
+    }
+    AsyncFunction("disableDaily") { Scheduler(context).run(disable = true) }
+    AsyncFunction("endDaily") { end: Double -> Scheduler(context).run(stopEnd = end.toLong()) }
     AsyncFunction("endCurrentWindow") { Scheduler(context).run(cancel = true) }
     AsyncFunction("openSettings") { alarms: Boolean ->
       val intent = if (alarms && android.os.Build.VERSION.SDK_INT >= 31)

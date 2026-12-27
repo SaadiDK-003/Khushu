@@ -1,34 +1,42 @@
-import { useState, useCallback, useEffect } from "react";
+import { acceptStatus } from "../domain/session";
+import { createContext, useState, useCallback, useEffect } from "react";
 import { AppState } from "react-native";
 import { silence, type Status } from "../../modules/prayer-silence";
 
 export function useSilence() {
   const [status, update] = useState<Status>();
-  const [busy, waiting] = useState(false);
+  const [pending, waiting] = useState(0);
+  const busy = pending > 0;
   const [failed, fail] = useState(false);
-  const run = useCallback(async (task: () => Promise<Status | void>) => {
-    waiting(true);
-    try {
-      const result = await task();
-      if (result) update(result);
-      fail(false);
-    } catch {
-      update(undefined);
-      fail(true);
-    } finally {
-      waiting(false);
-    }
+  const accept = useCallback((result: Status) => {
+    update((current) => acceptStatus(current, result));
   }, []);
+  const run = useCallback(
+    async (task: () => Promise<Status | void>) => {
+      waiting((n) => n + 1);
+      try {
+        const result = await task();
+        if (result) accept(result);
+        fail(false);
+      } catch {
+        // Keep recovery controls available if a bridge call fails.
+        fail(true);
+      } finally {
+        waiting((n) => n - 1);
+      }
+    },
+    [accept],
+  );
   const refresh = useCallback(() => {
     const bridge = silence;
     if (bridge) void run(() => bridge.getStatus());
   }, [run]);
   useEffect(() => {
-    const updates = silence?.addListener("onStatus", update);
+    const updates = silence?.addListener("onStatus", accept);
     let mounted = true;
     silence?.getStatus().then(
       (snapshot) => {
-        if (mounted) update(snapshot);
+        if (mounted) accept(snapshot);
       },
       () => {
         if (mounted) fail(true);
@@ -42,7 +50,13 @@ export function useSilence() {
       updates?.remove();
       sub.remove();
     };
-  }, [refresh]);
+  }, [refresh, accept]);
 
   return { status, busy, failed, refresh, run };
 }
+
+// Editors share the dashboard subscription and its verified native snapshots.
+type EditorControls = ReturnType<typeof useSilence> & {
+  openSilence: () => void;
+};
+export const SilenceContext = createContext<EditorControls | null>(null);

@@ -83,14 +83,18 @@ function solarTimes(settings: Settings, date: string) {
     params,
   );
 }
-export function calculate(settings: Settings, date: string) {
+export function prayerDay(settings: Settings, date: string) {
   const times = solarTimes(settings, date);
   const { city } = settings;
-  return prayers.map((id) => {
+  const day = prayers.map((id) => {
     const ms = times[id].getTime();
     if (!Number.isFinite(ms)) throw Error("Unavailable prayer time");
     return { id, ms, clock: localClock(ms, city) };
   });
+  return { day, sunrise: times.sunrise.getTime() };
+}
+export function calculate(settings: Settings, date: string) {
+  return prayerDay(settings, date).day;
 }
 export type Entry = ReturnType<typeof calculate>[number];
 // Editable suggestions for regular days. No prayer is configured until saved.

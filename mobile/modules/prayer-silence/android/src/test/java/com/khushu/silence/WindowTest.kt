@@ -14,6 +14,30 @@ class WindowTest {
     assertEquals(Phase.RELEASE, window.copy(cancelled = true).phase(200000))
   }
 
+  @Test fun cancellationSurvivesReloadAndOldCallbacks() {
+    // Reconstruct the window from persisted values, as the receiver does.
+    for (cancelAt in listOf(100000L, 180000L)) {
+      val restored = Window(window.start, window.end, cancelled = true)
+      for (event in listOf(cancelAt, maxOf(cancelAt, window.start), window.end - 1, window.end)) {
+        assertEquals(Phase.RELEASE, restored.prepare({ event }, { fail() }, { fail() }))
+      }
+      val next = Window(window.end + 120000, window.end + 720000, cancelled = false)
+      assertEquals(Phase.WAIT, next.phase(window.end))
+      assertEquals(Phase.APPLY, next.phase(next.start))
+    }
+  }
+
+  @Test fun developerDurations() {
+    for (minutes in listOf(1, 2, 3, 10, 15)) {
+      val session = window.copy(end = window.start + minutes * 60000L)
+      assertTrue(session.valid(0))
+      assertEquals(Phase.APPLY, session.phase(session.end - 1))
+      assertEquals(Phase.RELEASE, session.phase(session.end))
+    }
+    for (minutes in listOf(0, 4, 9, 16))
+      assertFalse(window.copy(end = window.start + minutes * 60000L).valid(0))
+  }
+
   @Test fun validate() {
     assertTrue(window.valid(0))
     assertTrue(window.copy(end = 1020000).valid(0))

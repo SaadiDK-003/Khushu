@@ -10,7 +10,7 @@ internal data class Window(val start: Long, val end: Long, val cancelled: Boolea
   }
 
   fun valid(now: Long) = start > now && start <= now + 120_000 &&
-    end - start in setOf(600_000L, 900_000L)
+    end - start in setOf(60_000L, 120_000L, 180_000L, 600_000L, 900_000L)
 }
 
 // Check the clock again after each potentially slow system call.
@@ -24,3 +24,10 @@ internal fun Window.prepare(
   if (phase(clock()) == Phase.WAIT) scheduleStart(start)
   return phase(clock())
 }
+
+// A timetable edit cannot opt in, change cities or start/interrupt silence now.
+internal fun Window.canEditDaily(
+  now: Long, enabled: Boolean, revision: Long, expected: Long,
+  sameCity: Boolean, activating: Boolean, nextStart: Long
+) = enabled && revision == expected && sameCity && !activating &&
+  phase(now) != Phase.APPLY && nextStart > now

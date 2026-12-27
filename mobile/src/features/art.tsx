@@ -1,3 +1,23 @@
+import Bell from "lucide-react-native/icons/bell";
+import Share2 from "lucide-react-native/icons/share-2";
+import Monitor from "lucide-react-native/icons/monitor";
+import Clock from "lucide-react-native/icons/clock";
+import FolderOpen from "lucide-react-native/icons/folder-open";
+import FileDown from "lucide-react-native/icons/file-down";
+import Archive from "lucide-react-native/icons/archive";
+import CalendarCheck from "lucide-react-native/icons/calendar-check";
+import Info from "lucide-react-native/icons/info";
+import ShieldAlert from "lucide-react-native/icons/shield-alert";
+import CircleAlert from "lucide-react-native/icons/circle-alert";
+import PencilLine from "lucide-react-native/icons/pencil-line";
+import AlarmClockPlus from "lucide-react-native/icons/alarm-clock-plus";
+import ClockAlert from "lucide-react-native/icons/clock-alert";
+import Pause from "lucide-react-native/icons/pause";
+import Play from "lucide-react-native/icons/play";
+import SkipForward from "lucide-react-native/icons/skip-forward";
+import BatteryMedium from "lucide-react-native/icons/battery-medium";
+import CodeXml from "lucide-react-native/icons/code-xml";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
 import Plus from "lucide-react-native/icons/plus";
 import Minus from "lucide-react-native/icons/minus";
 import MapPin from "lucide-react-native/icons/map-pin";
@@ -31,6 +51,26 @@ import Svg, {
 } from "react-native-svg";
 
 const icons = {
+  bell: Bell,
+  monitor: Monitor,
+  share: Share2,
+  clock: Clock,
+  importFile: FolderOpen,
+  exportFile: FileDown,
+  archive: Archive,
+  saved: CalendarCheck,
+  info: Info,
+  shield: ShieldAlert,
+  issue: CircleAlert,
+  edit: PencilLine,
+  later: AlarmClockPlus,
+  clockAlert: ClockAlert,
+  pause: Pause,
+  play: Play,
+  skip: SkipForward,
+  battery: BatteryMedium,
+  developer: CodeXml,
+  calendar: CalendarDays,
   plus: Plus,
   minus: Minus,
   pin: MapPin,

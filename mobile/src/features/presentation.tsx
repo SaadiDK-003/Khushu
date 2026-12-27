@@ -1,12 +1,11 @@
 import {
   createContext,
   useContext,
-  useEffect,
-  useState,
+  memo,
+  useCallback,
   type ReactNode,
 } from "react";
 import {
-  AppState,
   Pressable,
   StyleSheet,
   Text,
@@ -29,7 +28,12 @@ export const themes = {
     line: "#DFE7DF",
     button: "#104C3B",
     buttonText: "#FFFFFF",
-    warning: "#865216",
+    warning: "#805017",
+    reviewBg: "#FFF4DC",
+    reviewBadge: "#FFE5AD",
+    problem: "#963B2B",
+    problemBg: "#FFF0EA",
+    problemBadge: "#FFDCCE",
   },
   dark: {
     bg: "#102A24",
@@ -42,13 +46,27 @@ export const themes = {
     button: "#D4B77D",
     buttonText: "#102A24",
     warning: "#FFD499",
+    reviewBg: "#393323",
+    reviewBadge: "#564327",
+    problem: "#FFB9A6",
+    problemBg: "#412E29",
+    problemBadge: "#5B3930",
   },
 };
+export type ThemeMode = "system" | keyof typeof themes;
 export const Appearance = createContext<{
   lang: Language;
+  mode: ThemeMode;
+  setMode: (mode: ThemeMode) => void;
   fonts: boolean;
   colors: typeof themes.light;
-}>({ lang: "en", fonts: false, colors: themes.light });
+}>({
+  lang: "en",
+  mode: "system",
+  setMode: () => {},
+  fonts: false,
+  colors: themes.light,
+});
 export const useUI = () => useContext(Appearance);
 export function Copy({
   children,
@@ -137,58 +155,39 @@ export function Action({
 export function useTimeFormat(timeZone?: string) {
   const { lang } = useUI();
   const uses24 = useCalendars()[0]?.uses24hourClock;
-  return (time: number, seconds = false) =>
-    time
-      ? "\u2066" +
-        new Date(time).toLocaleTimeString(lang, {
-          timeZone,
-          hour: "numeric",
-          minute: "2-digit",
-          second: seconds ? "2-digit" : undefined,
-          hour12: uses24 == null ? undefined : !uses24,
-        }) +
-        "\u2069"
-      : "—";
+  return useCallback(
+    (time: number, seconds = false) =>
+      time
+        ? "\u2066" +
+          new Date(time).toLocaleTimeString(lang, {
+            timeZone,
+            hour: "numeric",
+            minute: "2-digit",
+            second: seconds ? "2-digit" : undefined,
+            hour12: uses24 == null ? undefined : !uses24,
+          }) +
+          "\u2069"
+        : "—",
+    [lang, timeZone, uses24],
+  );
 }
+const BannerSkyline = memo(Skyline);
+
 export function Horizon({
   title,
   main,
   subtitle,
   short = false,
 }: {
-  title?: string;
-  main?: string;
+  title: string;
+  main: string;
   subtitle?: string;
   short?: boolean;
 }) {
   const { lang } = useUI();
-  const { width, fontScale } = useWindowDimensions();
-  const [clock, tick] = useState(Date.now);
-  const format = useTimeFormat();
-  // The clock is display-only. Android owns all changes to the rule.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const sync = () => {
-      const now = Date.now();
-      tick(now);
-      timer = setTimeout(sync, 60000 - (now % 60000));
-    };
-    const watcher = AppState.addEventListener("change", (state) => {
-      clearTimeout(timer);
-      if (state === "active") sync();
-    });
-    timer = setTimeout(sync, 60000 - (Date.now() % 60000));
-    return () => {
-      clearTimeout(timer);
-      watcher.remove();
-    };
-  }, []);
+  const { width, height, fontScale } = useWindowDimensions();
+  const smallBanner = short && lang === "en" && height <= 810;
   const compact = Math.min(width, 560) / fontScale < 360 || lang === "ur";
-  const day = new Date(clock).toLocaleDateString(lang, {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  });
   return (
     <View
       style={{
@@ -197,13 +196,15 @@ export function Horizon({
         overflow: "hidden",
         minHeight: compact
           ? 192
-          : short
-            ? Math.max(168, Math.min(width - 40, 520) * 0.45)
-            : Math.max(192, Math.min(width - 40, 520) * 0.52),
+          : smallBanner
+            ? 144
+            : short
+              ? Math.max(168, Math.min(width - 40, 520) * 0.45)
+              : Math.max(192, Math.min(width - 40, 520) * 0.52),
         justifyContent: "center",
         paddingHorizontal: 22,
         paddingTop: short ? 10 : 20,
-        paddingBottom: compact ? 108 : short ? 36 : 48,
+        paddingBottom: compact ? 108 : smallBanner ? 14 : short ? 36 : 48,
       }}
     >
       <View
@@ -213,7 +214,7 @@ export function Horizon({
           { top: compact ? undefined : 0, height: compact ? 165 : undefined },
         ]}
       >
-        <Skyline compact={compact} rtl={lang !== "en"} />
+        <BannerSkyline compact={compact} rtl={lang !== "en"} />
       </View>
       <View
         style={{
@@ -223,15 +224,15 @@ export function Horizon({
         }}
       >
         <Copy size={15} color="#F9E1B1">
-          {title ?? day}
+          {title}
         </Copy>
         <Copy
           language={lang === "ur" ? "en" : lang}
-          size={compact ? 30 : main ? 33 : 36}
+          size={compact ? 30 : 33}
           bold
           color="white"
         >
-          {main ?? format(clock)}
+          {main}
         </Copy>
         {subtitle && (
           <Copy size={15} color="#FFFFFF">

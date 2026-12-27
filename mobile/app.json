@@ -31,7 +31,17 @@
         }
       ],
       "expo-sqlite",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#104C3B",
+          "image": "./assets/icons/foreground.png",
+          "imageWidth": 192,
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-sharing"
     ],
     "extra": {
       "router": {},

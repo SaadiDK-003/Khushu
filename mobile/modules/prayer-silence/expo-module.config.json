@@ -1,1 +1,1 @@
-{"platforms":["android"],"android":{"modules":["com.khushu.silence.PrayerSilenceModule"]}}
+{"platforms":["android"],"android":{"modules":["com.khushu.silence.PrayerSilenceModule","com.khushu.silence.PrayerReminderModule","com.khushu.silence.JamaatWidgetModule"]}}

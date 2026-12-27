@@ -1,3 +1,5 @@
+import { Notice } from "./Notice";
+import { SettingRow } from "./SettingRow";
 import { move, dateLabel } from "../domain/prayers";
 import { useMemo, useState } from "react";
 import { View, Pressable } from "react-native";
@@ -12,7 +14,7 @@ import {
 import {
   initialDuration,
   occurrences,
-  upcoming,
+  prepareUpcoming,
   withDuration,
   type Plans,
 } from "../domain/daily";
@@ -51,76 +53,67 @@ export function NextJamaat({
   const { colors: c, lang } = useUI();
   const t = words[lang];
   const { city } = settings;
+  const excluded = usePreferences((s) => s.data?.excluded?.[city]);
   const special = usePreferences((s) => s.data?.special?.[city]);
-  const result = useMemo(() => {
+  const today = dateAt(now, city);
+  const lookup = useMemo(() => {
     try {
-      return upcoming(settings, plans, now, special);
+      return prepareUpcoming(settings, plans, today, special, excluded);
     } catch {
       return null;
     }
-  }, [settings, plans, now, special]);
-  const today = dateAt(now, city);
+  }, [settings, plans, today, special, excluded]);
+  const result = useMemo(() => {
+    try {
+      return lookup ? lookup(now) : null;
+    } catch {
+      return null;
+    }
+  }, [lookup, now]);
   const anchorDay = result ? dateAt(result.display.anchor, city) : today;
   const stamp = useStamp(city, anchorDay);
-  if (result === null) return <Copy color={c.warning}>{t.clockError}</Copy>;
+  if (result === null) return <Notice icon="clockAlert">{t.clockError}</Notice>;
   if (!result) return null;
-  const { display, session } = result;
+  const { display } = result;
+  const day =
+    anchorDay === today
+      ? t.today
+      : anchorDay === move(today, 1)
+        ? t.tomorrow
+        : dateLabel(anchorDay, lang);
   return (
     <Pressable
       accessibilityRole="button"
       onPress={() => edit(display.id, display.date)}
       style={[
-        styles.panel,
+        styles.row,
         {
           backgroundColor: c.tint,
-          borderColor: c.line,
-          gap: 5,
-          paddingVertical: 12,
+          borderRadius: 18,
+          minHeight: 48,
+          paddingHorizontal: 16,
+          paddingVertical: 8,
+          gap: 8,
         },
       ]}
     >
-      <View
-        style={[
-          styles.row,
-          { justifyContent: "space-between", flexWrap: "wrap", gap: 4 },
-        ]}
-      >
-        <View style={[styles.row, { gap: 4, flexShrink: 1 }]}>
-          <Copy size={16} bold>
-            {display.anchor <= now ? t.jamaat : t.nextJamaat} ·{" "}
-            {display.scope === "jumuah" ? t.jumuah : t[display.id]}
-          </Copy>
-          <Icon name="right" size={18} color={c.accent} flip={lang !== "en"} />
-        </View>
+      <View style={{ flex: 1 }}>
+        <Copy size={13} color={c.muted}>
+          {display.anchor <= now ? t.jamaat : t.nextJamaat}
+        </Copy>
+        <Copy size={17} bold>
+          {display.scope === "jumuah" ? t.jumuah : t[display.id]}
+        </Copy>
+      </View>
+      <View style={{ flexShrink: 1, maxWidth: "50%", alignItems: "flex-end" }}>
+        <Copy size={13} color={c.muted}>
+          {day}
+        </Copy>
         <Copy size={17} bold>
           {stamp(display.anchor)}
         </Copy>
       </View>
-      <View
-        style={[
-          styles.row,
-          { justifyContent: "space-between", flexWrap: "wrap", gap: 4 },
-        ]}
-      >
-        <Copy size={14} color={c.muted}>
-          {today !== anchorDay
-            ? (move(today, 1) === anchorDay
-                ? t.tomorrow
-                : dateLabel(anchorDay, lang)) + " · "
-            : ""}
-          {t.quietPreview}
-        </Copy>
-        <Copy size={14} language={lang === "ur" ? "en" : lang}>
-          {"\u2066" +
-            stamp(session.start) +
-            " – " +
-            stamp(session.end) +
-            "\u2069"}
-        </Copy>
-      </View>
-      {session.ids.length > 1 && (
-        <Copy size={14}>{session.ids.map((id) => t[id]).join(" + ")}</Copy>
-      )}
+      <Icon name="right" size={18} color={c.accent} flip={lang !== "en"} />
     </Pressable>
   );
 }
@@ -135,45 +128,32 @@ export function DurationSetting({ city }: { city: City }) {
   const [date] = useState(() => dateAt(Date.now(), city));
   const stamp = useStamp(city, date);
   const plans = data?.plans[city];
+  const excluded = data?.excluded?.[city];
   const settings = data?.settings;
   const rows = useMemo(() => {
     if (draft === undefined || !plans || !settings) return [];
     const linked: Plans = {};
-    for (const id of prayers) if (plans[id]?.useDefault) linked[id] = plans[id];
+    for (const id of prayers)
+      if (!excluded?.includes(id) && plans[id]?.useDefault)
+        linked[id] = plans[id];
     try {
       return occurrences(settings, date, withDuration(linked, draft));
     } catch {
       return null;
     }
-  }, [plans, date, settings, draft]);
+  }, [plans, date, settings, draft, excluded]);
   function close() {
     set(undefined);
     fail(false);
   }
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => set(standard)}
-        style={[
-          styles.panel,
-          styles.row,
-          {
-            backgroundColor: c.surface,
-            borderColor: c.line,
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-          },
-        ]}
-      >
-        <Copy bold>{t.defaultDuration}</Copy>
-        <View style={styles.row}>
-          <Copy color={c.accent} bold>
-            {standard.toLocaleString(lang)} {translations[lang].min}
-          </Copy>
-          <Icon name="right" color={c.accent} flip={lang !== "en"} />
-        </View>
-      </Pressable>
+      <SettingRow
+        icon="alarm"
+        title={t.defaultDuration}
+        value={standard.toLocaleString(lang) + " " + translations[lang].min}
+        press={() => set(standard)}
+      />
       {draft !== undefined && (
         <Sheet title={t.defaultDuration} close={close}>
           <Copy bold>
@@ -193,7 +173,7 @@ export function DurationSetting({ city }: { city: City }) {
               )
             }
           />
-          {rows === null && <Copy color={c.warning}>{t.clockError}</Copy>}
+          {rows === null && <Notice icon="clockAlert">{t.clockError}</Notice>}
           {!!rows?.length && <Copy bold>{t.quietPreview}</Copy>}
           {rows?.map((row) => (
             <View
@@ -213,7 +193,11 @@ export function DurationSetting({ city }: { city: City }) {
               </Copy>
             </View>
           ))}
-          {error && <Copy color={c.warning}>{t.failure}</Copy>}
+          {error && (
+            <Notice icon="issue" tone="problem">
+              {t.failure}
+            </Notice>
+          )}
           <Action
             title={t.save}
             disabled={!rows || draft === standard}

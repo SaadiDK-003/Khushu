@@ -11,9 +11,20 @@ export type Issue =
   | "unverified";
 export type Status = {
   asOf: number;
+  dailySource: string | null;
+  dailyEnabled: boolean;
+  pauseUntil?: number;
+  pauseMode?: "skip" | "tomorrow" | null;
+  dailyCity: string | null;
+  clockConflict: boolean;
+  through: string | null;
+  contributors: string | null;
+  applied: boolean;
   policy: boolean;
   exact: boolean;
   state: "none" | "active" | "inactive" | "unknown" | "disabled" | "missing";
+  supportsRuleState: boolean;
+  requestedState: "active" | "inactive" | null;
   exceptions: boolean;
   error: Issue | null;
   lastIssue: Issue | null;
@@ -23,6 +34,8 @@ export type Status = {
   end: number;
   on: number;
   off: number;
+  startRequest: number;
+  endRequest: number;
   startEvent: number;
   endEvent: number;
 };
@@ -31,7 +44,17 @@ interface Bridge {
     event: "onStatus",
     listener: (status: Status) => void,
   ): { remove(): void };
+  isBackgroundRestricted?(): Promise<boolean>;
   getStatus(): Promise<Status>;
+  publishDaily(review: string): Promise<Status>;
+  changePause?(
+    mode: "skip" | "tomorrow" | "resume",
+    revision: number,
+    start: number,
+    seenAt: number,
+  ): Promise<Status>;
+  disableDaily(): Promise<Status>;
+  endDaily(end: number): Promise<Status>;
   replaceSchedule(start: number, end: number): Promise<Status>;
   endCurrentWindow(): Promise<Status>;
   openSettings(alarms: boolean): Promise<void>;

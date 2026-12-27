@@ -1,9 +1,26 @@
+import { PrayerReminders } from "./PrayerReminders";
+import { AboutKhushu } from "./AboutKhushu";
+import { BackupRestore } from "./BackupRestore";
+import { Notice } from "./Notice";
+import { SeasonalReminder } from "./SeasonalReminder";
+import { canSuggest } from "../domain/karachi";
+import { KarachiSetup } from "./KarachiSetup";
+import { BatteryHelp } from "./BatteryHelp";
+import { SettingRow, Divider } from "./SettingRow";
+import { useNow } from "./useNow";
+import { RegularSetup } from "./RegularSetup";
 import { scopeOn, selectedPlan } from "../domain/special";
 import { Temporal } from "@js-temporal/polyfill";
 import { SpecialSchedules } from "./specialSchedules";
 import { NextJamaat, DurationSetting } from "./dailyPreview";
 import { useEffect, useMemo, useState } from "react";
-import { AppState, Pressable, View, useWindowDimensions } from "react-native";
+import {
+  BackHandler,
+  Platform,
+  Pressable,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { planWindow } from "../domain/daily";
 import { usePreferences } from "../data/preferences";
 import { cached, compare } from "../data/comparison";
@@ -35,42 +52,30 @@ import { Icon } from "./art";
 import { words } from "./prayerLabels";
 import { PlanEditor } from "./planEditor";
 
-function useNow() {
-  const [now, set] = useState(Date.now);
-  useEffect(() => {
-    let id: ReturnType<typeof setTimeout>;
-    const sync = () => {
-      const ms = Date.now();
-      set(ms);
-      id = setTimeout(sync, 60000 - (ms % 60000));
-    };
-    id = setTimeout(sync, 60000 - (Date.now() % 60000));
-    const listener = AppState.addEventListener("change", (state) => {
-      clearTimeout(id);
-      if (state === "active") sync();
-    });
-    return () => {
-      clearTimeout(id);
-      listener.remove();
-    };
-  }, []);
-  return now;
-}
 function Retry() {
   const read = usePreferences((s) => s.read);
-  const { lang, colors: c } = useUI();
+  const { lang } = useUI();
   return (
     <>
-      <Copy color={c.warning}>{words[lang].failure}</Copy>
+      <Notice icon="issue" tone="problem">
+        {words[lang].failure}
+      </Notice>
       <Action title={words[lang].retry} press={read} />
     </>
   );
 }
-export function PrayerDashboard() {
+export function PrayerDashboard({ openSilence }: { openSilence: () => void }) {
+  const [setup, showSetup] = useState(false);
+  const { lang } = useUI();
   const data = usePreferences((s) => s.data);
   if (!data) return <Retry />;
+  if (setup && lang === "en")
+    return (
+      <FirstSetup close={() => showSetup(false)} openSilence={openSilence} />
+    );
   return (
     <Schedule
+      setup={() => showSetup(true)}
       key={data.settings.city}
       settings={data.settings}
       plans={data.plans[data.settings.city] ?? {}}
@@ -78,9 +83,11 @@ export function PrayerDashboard() {
   );
 }
 function Schedule({
+  setup,
   settings,
   plans,
 }: {
+  setup: () => void;
   settings: Settings;
   plans: Partial<Record<Entry["id"], Plan>>;
 }) {
@@ -92,13 +99,36 @@ function Schedule({
   const nameFor = (id: Entry["id"], day: string) =>
     scopeOn(day, id, special) === "jumuah" ? t.jumuah : t[id];
   const [offset, moveBy] = useState(0);
-  const date = move(today, offset);
-  const [sheet, open] = useState<"city" | "compare" | Entry["id"]>();
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width / fontScale < 325 || lang === "ur";
+  const [suggestion, suggest] = useState<string>();
+  const [sheet, open] = useState<"city" | Entry["id"]>();
+  const { width, height, fontScale } = useWindowDimensions();
+  const smallScreen = lang === "en" && height <= 810;
+  const compact = width / fontScale < 340 || lang === "ur";
   const zone = places[settings.city][2];
   const format = useTimeFormat(zone);
-  const day = calculate(settings, date);
+  const { date, day, rows, label } = useMemo(() => {
+    const date = move(today, offset);
+    const day = calculate(settings, date);
+    const rows = day.map((row) => {
+      const plan = selectedPlan(date, row.id, plans, special);
+      let jamaat = "—";
+      let invalidClock = false;
+      if (plan) {
+        try {
+          const { anchor } = planWindow(settings, date, row, plan);
+          jamaat =
+            format(anchor) +
+            (dateAt(anchor, settings.city) > date ? " +1" : "");
+        } catch {
+          jamaat = plan.jamaat ?? "—";
+          invalidClock = true;
+        }
+      }
+      const values = [format(row.ms), jamaat] as const;
+      return { row, plan, invalidClock, values };
+    });
+    return { date, day, rows, label: dateLabel(date, lang, true) };
+  }, [today, offset, settings, plans, special, format, lang]);
   const { current, next } = useMemo(
     () => prayerStatus(settings, now),
     [settings, now],
@@ -111,9 +141,11 @@ function Schedule({
     (minutes % 60).toLocaleString(lang) +
     " " +
     t.minute;
-  const label = dateLabel(date, lang, true);
   const selected = day.find((row) => row.id === sheet);
-  const close = () => open(undefined);
+  const close = () => {
+    suggest(undefined);
+    open(undefined);
+  };
   const dateButton = (step: number) => (
     <Pressable
       accessibilityRole="button"
@@ -128,6 +160,7 @@ function Schedule({
     <>
       <Horizon
         short={
+          smallScreen ||
           Object.keys(plans).length > 0 ||
           !!special?.jumuah ||
           !!special?.ramadan?.enabled
@@ -193,13 +226,23 @@ function Schedule({
           <View
             style={[
               styles.row,
-              { gap: 0, justifyContent: "space-between", maxWidth: "100%" },
+              {
+                gap: 0,
+                justifyContent: "space-between",
+                maxWidth: "100%",
+                width: compact ? "100%" : undefined,
+              },
             ]}
           >
             {dateButton(-1)}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={label + " · " + t.today}
+              accessibilityLabel={
+                offset === 0 ? t.today + " · " + label : label
+              }
+              accessibilityHint={
+                lang === "en" && offset !== 0 ? "Return to today" : undefined
+              }
               style={[styles.tap, { flexShrink: 1 }]}
               onPress={() => moveBy(0)}
             >
@@ -233,23 +276,8 @@ function Schedule({
             <View style={{ width: 16 }} />
           </View>
         )}
-        {day.map((row) => {
+        {rows.map(({ row, plan, invalidClock, values }) => {
           const highlight = date === today && row.id === current;
-          const plan = selectedPlan(date, row.id, plans, special);
-          let jamaat = "—";
-          let invalidClock = false;
-          if (plan) {
-            try {
-              const { anchor } = planWindow(settings, date, row, plan);
-              jamaat =
-                format(anchor) +
-                (dateAt(anchor, settings.city) > date ? " +1" : "");
-            } catch {
-              jamaat = plan.jamaat ?? "—";
-              invalidClock = true;
-            }
-          }
-          const values = [format(row.ms), jamaat];
           return (
             <Pressable
               accessibilityRole="button"
@@ -263,7 +291,7 @@ function Schedule({
                 t.jamaat +
                 " " +
                 (plan
-                  ? jamaat + (invalidClock ? ", " + t.clockError : "")
+                  ? values[1] + (invalidClock ? ", " + t.clockError : "")
                   : t.missing)
               }
               onPress={() => open(row.id)}
@@ -274,32 +302,47 @@ function Schedule({
                 {
                   backgroundColor: highlight ? c.tint : c.surface,
                   borderRadius: 16,
-                  minHeight: 52,
+                  minHeight: smallScreen ? 48 : 52,
                   paddingHorizontal: 12,
                   paddingVertical: 8,
                   gap: 4,
                 },
               ]}
             >
-              <View style={[styles.row, { flex: compact ? 1 : 1.3, gap: 7 }]}>
-                <Icon
-                  name={row.id}
-                  size={20}
-                  color={highlight ? c.accent : c.muted}
-                />
-                <Copy size={16} bold color={highlight ? c.accent : c.ink}>
-                  {nameFor(row.id, date)}
-                </Copy>
-              </View>
-              {compact ? (
-                <View style={{ flex: 1.6, alignItems: "flex-end" }}>
-                  {values.map((value, i) => (
-                    <Copy key={i} size={14}>
-                      {(i ? t.jamaat : t.begins) + " · " + value}
-                    </Copy>
-                  ))}
+              <View style={{ flex: compact ? 1 : 1.3, gap: 4 }}>
+                <View style={[styles.row, { gap: 7 }]}>
+                  <Icon
+                    name={row.id}
+                    size={20}
+                    color={highlight ? c.accent : c.muted}
+                  />
+                  <Copy size={16} bold color={highlight ? c.accent : c.ink}>
+                    {nameFor(row.id, date)}
+                  </Copy>
                 </View>
-              ) : (
+                {compact &&
+                  values.map((value, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        styles.row,
+                        {
+                          justifyContent: "space-between",
+                          gap: 4,
+                          flexWrap: "wrap",
+                        },
+                      ]}
+                    >
+                      <Copy size={14} color={c.muted}>
+                        {i ? t.jamaat : t.begins}
+                      </Copy>
+                      <Copy size={14} bold={!!i && !!plan}>
+                        {value}
+                      </Copy>
+                    </View>
+                  ))}
+              </View>
+              {!compact &&
                 values.map((v, i) => (
                   <View key={i} style={{ flex: 1, alignItems: "flex-end" }}>
                     <Copy
@@ -310,8 +353,7 @@ function Schedule({
                       {v}
                     </Copy>
                   </View>
-                ))
-              )}
+                ))}
               <Icon
                 name={invalidClock ? "warning" : "right"}
                 size={16}
@@ -322,6 +364,17 @@ function Schedule({
           );
         })}
       </View>
+      {lang === "en" && offset === 0 && (
+        <SeasonalReminder
+          settings={settings}
+          today={today}
+          edit={(id, day, clock) => {
+            suggest(clock);
+            moveBy(Temporal.PlainDate.from(today).until(day).days);
+            open(id);
+          }}
+        />
+      )}
       {special?.ramadan?.enabled &&
         day.some((row) => scopeOn(date, row.id, special) === "ramadan") && (
           <Copy bold color={c.accent}>
@@ -330,19 +383,14 @@ function Schedule({
         )}
       {!Object.keys(plans).length &&
         !special?.jumuah &&
-        !special?.ramadan?.enabled && (
+        !special?.ramadan?.enabled &&
+        (lang === "en" ? (
+          <Action title="Set up Jamaat times" arrow press={setup} />
+        ) : (
           <Copy color={c.muted} size={14}>
             {t.plan}
           </Copy>
-        )}
-      <Pressable
-        accessibilityRole="button"
-        style={[styles.row, { minHeight: 52, justifyContent: "space-between" }]}
-        onPress={() => open("compare")}
-      >
-        <Copy bold>{t.compare}</Copy>
-        <Icon name="right" flip={lang !== "en"} color={c.accent} />
-      </Pressable>
+        ))}
       {sheet === "city" && <Cities settings={settings} close={close} />}
       {selected && (
         <PlanEditor
@@ -350,20 +398,117 @@ function Schedule({
           date={date}
           settings={settings}
           row={selected}
+          suggestion={suggestion}
           saved={selectedPlan(date, selected.id, plans, special)}
           scope={scopeOn(date, selected.id, special)}
           close={close}
         />
       )}
-      {sheet === "compare" && (
-        <Comparison
-          key={date}
+    </>
+  );
+}
+
+function FirstSetup({
+  close,
+  openSilence,
+}: {
+  close: () => void;
+  openSilence: () => void;
+}) {
+  const { colors: c } = useUI();
+  const data = usePreferences((s) => s.data);
+  const [manual, enterManually] = useState(false);
+  const [picker, pick] = useState(false);
+  const now = useNow();
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      close();
+      return true;
+    });
+    return () => sub.remove();
+  }, [close]);
+  if (!data) return <Retry />;
+  const { settings } = data;
+  const city = settings.city;
+  const plans = data.plans[city] ?? {};
+  const saved = Object.keys(plans).length > 0;
+  const complete =
+    city === "Karachi" && !manual && Object.keys(plans).length === 5;
+  return (
+    <>
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <View style={{ flex: 1 }}>
+          <Copy heading bold size={23}>
+            Jamaat setup
+          </Copy>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.tap}
+          onPress={close}
+        >
+          <Copy bold color={c.accent}>
+            {saved ? "Done" : "Skip"}
+          </Copy>
+        </Pressable>
+      </View>
+      {!manual && canSuggest(city, plans, data.special?.[city]) ? (
+        <KarachiSetup
           settings={settings}
-          date={date}
-          day={day}
-          close={close}
+          date={dateAt(now, city)}
+          pick={() => pick(true)}
+          manual={() => enterManually(true)}
         />
+      ) : (
+        <>
+          {complete ? (
+            <Notice icon="saved" tone="info">
+              All five Jamaat times are saved.
+            </Notice>
+          ) : (
+            <Copy size={15} color={c.muted}>
+              Check your city, then add the Jamaat times you follow. You can add
+              more later.
+            </Copy>
+          )}
+          <View
+            style={[
+              styles.panel,
+              {
+                backgroundColor: c.surface,
+                borderColor: c.line,
+                gap: 0,
+                paddingVertical: 3,
+                paddingHorizontal: 15,
+              },
+            ]}
+          >
+            <SettingRow
+              icon="pin"
+              title="City"
+              value={city}
+              press={() => pick(true)}
+            />
+            <Divider />
+            <RegularSetup
+              key={city}
+              settings={settings}
+              plans={plans}
+              date={dateAt(now, city)}
+              guided={!complete}
+            />
+          </View>
+        </>
       )}
+      {saved && (
+        <>
+          <Action title="Continue to Silence" arrow press={openSilence} />
+          <Copy center size={14} color={c.muted}>
+            Review your quiet periods before turning on daily silence.
+          </Copy>
+        </>
+      )}
+      {picker && <Cities settings={settings} close={() => pick(false)} />}
     </>
   );
 }
@@ -407,13 +552,17 @@ function Cities({
   settings: Settings;
   close: () => void;
 }) {
-  const { lang, colors: c } = useUI(),
+  const { lang } = useUI(),
     t = words[lang];
   const save = usePreferences((s) => s.saveSettings);
   const [error, fail] = useState(false);
   return (
     <Sheet title={t.pick} close={close}>
-      {error && <Copy color={c.warning}>{t.failure}</Copy>}
+      {error && (
+        <Notice icon="issue" tone="problem">
+          {t.failure}
+        </Notice>
+      )}
       {(Object.keys(places) as City[]).map((city) => (
         <Choice
           key={city}
@@ -433,11 +582,79 @@ function Cities({
   );
 }
 
-export function SettingsScreen() {
+function ThemePicker() {
+  const { colors: c, lang, mode, setMode } = useUI();
+  const t = words[lang];
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 340 || lang === "ur";
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={t.theme}
+      style={[
+        styles.row,
+        {
+          backgroundColor: c.surface,
+          borderColor: c.line,
+          borderWidth: 1,
+          padding: 4,
+          gap: 2,
+          borderRadius: 20,
+        },
+      ]}
+    >
+      {(["system", "light", "dark"] as const).map((option) => {
+        const selected = option === mode;
+        const color = selected ? c.buttonText : c.ink;
+        return (
+          <Pressable
+            key={option}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected }}
+            accessibilityLabel={t[option]}
+            onPress={() => setMode(option)}
+            style={{
+              flex: 1,
+              minHeight: 48,
+              flexDirection: stacked ? "column" : "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              paddingVertical: 6,
+              borderRadius: 16,
+              backgroundColor: selected ? c.button : "transparent",
+            }}
+          >
+            <Icon
+              name={
+                option === "system"
+                  ? "monitor"
+                  : option === "light"
+                    ? "dhuhr"
+                    : "isha"
+              }
+              color={color}
+              size={17}
+            />
+            <Copy bold size={14} color={color}>
+              {t[option]}
+            </Copy>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function SettingsScreen({ developer }: { developer: () => void }) {
   const { lang, colors: c } = useUI(),
     t = words[lang];
   const { data, saveSettings } = usePreferences();
-  const [picker, set] = useState(false);
+  const now = useNow();
+  const [picker, set] = useState<
+    "city" | "advanced" | "compare" | "backup" | "about"
+  >();
+  const [offset, shift] = useState(0);
   const [error, fail] = useState(false);
   if (!data) return <Retry />;
   const s = data.settings;
@@ -449,77 +666,167 @@ export function SettingsScreen() {
       fail(true);
     }
   }
+  const date = move(dateAt(now, s.city), offset);
+  const advanced = lang === "en" ? "Advanced settings" : t.method;
   const panel = [
     styles.panel,
     {
       backgroundColor: c.surface,
       borderColor: c.line,
-      gap: 4,
-      paddingVertical: 14,
+      gap: 0,
+      paddingVertical: 3,
+      paddingHorizontal: 15,
     },
   ];
   return (
     <>
-      <Copy heading bold size={24}>
-        {t.settings}
-      </Copy>
-      {error && <Copy color={c.warning}>{t.failure}</Copy>}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => set(true)}
-        style={panel}
-      >
-        <View style={[styles.row, { justifyContent: "space-between" }]}>
-          <Copy bold>
-            {t.city} · {s.city}
-          </Copy>
-          <Icon name="down" color={c.accent} />
-        </View>
-        <Copy size={14} color={c.muted}>
-          {places[s.city][2]}
-        </Copy>
-      </Pressable>
-      <SpecialSchedules key={"special" + s.city} settings={s} />
-      <DurationSetting key={s.city} city={s.city} />
+      <ThemePicker />
       <View style={panel}>
-        <Copy bold size={18}>
-          {t.method}
+        <SettingRow
+          icon="pin"
+          title={t.city}
+          value={s.city}
+          press={() => set("city")}
+        />
+        {lang === "en" && (
+          <>
+            <Divider />
+            <RegularSetup
+              key={"regular" + s.city}
+              settings={s}
+              plans={data.plans[s.city] ?? {}}
+              date={dateAt(now, s.city)}
+            />
+          </>
+        )}
+        <Divider />
+        <DurationSetting key={s.city} city={s.city} />
+        {lang === "en" && Platform.OS === "android" && (
+          <>
+            <Divider />
+            <PrayerReminders />
+          </>
+        )}
+      </View>
+      {lang === "en" && (
+        <Copy color={c.muted} bold size={14}>
+          Special schedules
         </Copy>
-        {(Object.keys(methods) as Settings["method"][]).map((method) => (
-          <Choice
-            key={method}
-            selected={method === s.method}
-            press={() => save({ method })}
-            title={
-              {
-                Karachi: "Karachi",
-                MuslimWorldLeague: "Muslim World League",
-                UmmAlQura: "Umm al-Qura",
-              }[method]
-            }
-          />
-        ))}
+      )}
+      <View style={panel}>
+        <SpecialSchedules key={"special" + s.city} settings={s} />
       </View>
       <View style={panel}>
-        <Copy bold size={18}>
-          {t.school}
-        </Copy>
-        {[true, false].map((hanafi) => (
-          <Choice
-            key={String(hanafi)}
-            title={hanafi ? t.hanafi : t.standard}
-            selected={hanafi === s.hanafi}
-            press={() => save({ hanafi })}
-          />
-        ))}
+        {lang === "en" && Platform.OS !== "web" && (
+          <>
+            <SettingRow
+              icon="archive"
+              title="Backup & restore"
+              press={() => set("backup")}
+            />
+            <Divider />
+          </>
+        )}
+        <SettingRow
+          icon="settings"
+          title={advanced}
+          press={() => set("advanced")}
+        />
+        {lang === "en" && (
+          <>
+            <Divider />
+            <SettingRow
+              icon="info"
+              title="About Khushu & privacy"
+              press={() => set("about")}
+            />
+          </>
+        )}
       </View>
-      <Copy color={c.muted}>{t.offline} · Adhan JS</Copy>
-      {picker && <Cities settings={s} close={() => set(false)} />}
+      {picker === "city" && (
+        <Cities settings={s} close={() => set(undefined)} />
+      )}
+      {picker === "about" && <AboutKhushu close={() => set(undefined)} />}
+      {picker === "backup" && <BackupRestore close={() => set(undefined)} />}
+      {picker === "advanced" && (
+        <Sheet title={advanced} close={() => set(undefined)}>
+          {error && (
+            <Notice icon="issue" tone="problem">
+              {t.failure}
+            </Notice>
+          )}
+          <View style={{ gap: 2 }}>
+            <Copy bold size={18}>
+              {t.method}
+            </Copy>
+            {(Object.keys(methods) as Settings["method"][]).map((method) => (
+              <Choice
+                key={method}
+                selected={method === s.method}
+                press={() => save({ method })}
+                title={
+                  {
+                    Karachi: "Karachi",
+                    MuslimWorldLeague: "Muslim World League",
+                    UmmAlQura: "Umm al-Qura",
+                  }[method]
+                }
+              />
+            ))}
+          </View>
+          <View style={{ gap: 2 }}>
+            <Copy bold size={18}>
+              {t.school}
+            </Copy>
+            {[true, false].map((hanafi) => (
+              <Choice
+                key={String(hanafi)}
+                title={hanafi ? t.hanafi : t.standard}
+                selected={hanafi === s.hanafi}
+                press={() => save({ hanafi })}
+              />
+            ))}
+          </View>
+          <View>
+            <SettingRow
+              icon="globe"
+              title={t.compare}
+              press={() => {
+                shift(0);
+                set("compare");
+              }}
+            />
+            <Divider />
+            <BatteryHelp />
+            <SettingRow
+              icon="developer"
+              title={
+                lang === "en" ? "Developer settings" : words[lang].settings
+              }
+              press={() => {
+                set(undefined);
+                developer();
+              }}
+            />
+          </View>
+        </Sheet>
+      )}
+      {picker === "compare" && (
+        <Comparison
+          key={date}
+          settings={s}
+          date={date}
+          day={calculate(s, date)}
+          change={(delta) => shift(offset + delta)}
+          close={() => set("advanced")}
+        />
+      )}
     </>
   );
 }
 
 function Comparison({
+  change,
   settings,
   date,
   day,
@@ -528,6 +835,7 @@ function Comparison({
   settings: Settings;
   date: string;
   day: Entry[];
+  change: (delta: number) => void;
   close: () => void;
 }) {
   const { lang, colors: c } = useUI(),
@@ -554,9 +862,34 @@ function Comparison({
   }
   return (
     <Sheet title={t.compare} close={close}>
-      <Copy bold>
-        {settings.city} · {date}
-      </Copy>
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.prev}
+          disabled={busy}
+          style={styles.tap}
+          onPress={() => change(-1)}
+        >
+          <Icon name="right" flip={lang === "en"} color={c.accent} />
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Copy bold center>
+            {settings.city}
+          </Copy>
+          <Copy size={14} center>
+            {dateLabel(date, lang, true)}
+          </Copy>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.nextDay}
+          disabled={busy}
+          style={styles.tap}
+          onPress={() => change(1)}
+        >
+          <Icon name="right" flip={lang !== "en"} color={c.accent} />
+        </Pressable>
+      </View>
       <Copy size={15} color={c.muted}>
         {t.disclose}
       </Copy>
@@ -581,7 +914,11 @@ function Comparison({
           ))}
         </>
       )}
-      {error && <Copy color={c.warning}>{t.calendarError}</Copy>}
+      {error && (
+        <Notice icon="calendar" tone="problem">
+          {t.calendarError}
+        </Notice>
+      )}
       <Action
         title={busy ? "…" : t.fetch}
         disabled={busy}

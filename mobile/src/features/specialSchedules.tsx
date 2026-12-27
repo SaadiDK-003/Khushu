@@ -1,3 +1,5 @@
+import { Notice } from "./Notice";
+import { SettingRow, Divider } from "./SettingRow";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import DateTimePicker, {
@@ -194,9 +196,9 @@ function Dates({
         </Copy>
       )}
       {error && (
-        <Copy color={c.warning}>
+        <Notice icon="calendar" tone="problem">
           Unable to set these dates. Please try again.
-        </Copy>
+        </Notice>
       )}
       <Action
         title="Save Ramadan dates"
@@ -267,39 +269,29 @@ export function SpecialSchedules({ settings }: { settings: Settings }) {
   const reminder = (!r?.enabled || ended) && approachingRamadan(today);
   return (
     <>
-      <View
-        style={[
-          styles.panel,
-          {
-            backgroundColor: c.surface,
-            borderColor: c.line,
-            gap: 2,
-            paddingVertical: 6,
-          },
-        ]}
-      >
-        <Line
-          title={t.jumuah + " · Fridays"}
-          value={label("dhuhr", friday, true)}
-          press={() => open("jumuah")}
-        />
-        <View style={{ height: 1, backgroundColor: c.line }} />
-        <Line
-          title={t.ramadan}
-          value={
-            reminder
-              ? "Confirm dates"
-              : ended
-                ? "Ended"
-                : r?.enabled
-                  ? today >= first
-                    ? "Active"
-                    : stamp(first)
-                  : "Set dates"
-          }
-          press={() => open(r?.enabled ? "ramadan" : "dates")}
-        />
-      </View>
+      <SettingRow
+        icon="calendar"
+        title={t.jumuah}
+        value={label("dhuhr", friday, true)}
+        press={() => open("jumuah")}
+      />
+      <Divider />
+      <SettingRow
+        icon="isha"
+        title={t.ramadan}
+        value={
+          reminder
+            ? "Confirm dates"
+            : ended
+              ? "Ended"
+              : r?.enabled
+                ? today >= first
+                  ? "Active"
+                  : stamp(first)
+                : "Set dates"
+        }
+        press={() => open(r?.enabled ? "ramadan" : "dates")}
+      />
       {sheet === "dates" && (
         <Dates settings={settings} today={today} close={close} />
       )}
