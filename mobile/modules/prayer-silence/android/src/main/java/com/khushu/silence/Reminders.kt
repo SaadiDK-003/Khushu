@@ -25,7 +25,9 @@ class ReminderReceiver : BroadcastReceiver() {
       try {
         if (intent.action == TEST) {
           Reminders.deliverTest(context, intent.getLongExtra("due", 0))
-        } else Reminders.sync(context, delivery = if (intent.action == FIRE) intent.getLongExtra("at", 0) else 0L)
+        } else Reminders.sync(context,
+          delivery = if (intent.action == FIRE) intent.getLongExtra("at", 0) else 0L,
+          clockChanged = intent.action == Intent.ACTION_TIME_CHANGED)
       } finally {
         pending.finish()
       }
@@ -82,15 +84,15 @@ internal object Reminders {
     }
   }
 
-  private fun post(context: Context, notifications: NotificationManager, item: Reminder) {
+  private fun post(context: Context, notifications: NotificationManager, item: Reminder, daily: Daily) {
+    val clock = item.clock(daily.zone, android.text.format.DateFormat.is24HourFormat(context))
     val left = item.jamaat - System.currentTimeMillis()
     if (left <= 0) return
-    val minutes = (left + 59999) / 60000
     val title = item.ids.joinToString(" & ") { names.getValue(it) } + " Jamaat"
     val notification = Notification.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.khushu_bell)
       .setContentTitle(title)
-      .setContentText(if (minutes == 1L) "Starts in 1 minute" else "Starts in $minutes minutes")
+      .setContentText("Starts at $clock · ${daily.city}")
       .setCategory(Notification.CATEGORY_REMINDER)
       .setVisibility(Notification.VISIBILITY_PRIVATE)
       .setAutoCancel(true)
@@ -104,7 +106,7 @@ internal object Reminders {
   // -1 refreshes an existing choice only. No broadcast or timetable edit opts in.
   @Synchronized
   fun sync(context: Context, source: String? = null, minutes: Int = -1,
-           delivery: Long = 0L): Map<String, Any> {
+           delivery: Long = 0L, clockChanged: Boolean = false): Map<String, Any> {
     val prefs = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE)
     val old = prefs.getInt("minutes", 0)
     var selected = old
@@ -119,9 +121,12 @@ internal object Reminders {
       val current = source ?: saved
       val choice = if (minutes == -1) old else minutes
       val changed = current != saved || old != choice
+      fun dismiss() {
+        names.keys.forEach { notifications.cancel(CHANNEL, it.hashCode()) }
+      }
       fun clear() {
         alarms.cancel(token(0))
-        names.keys.forEach { notifications.cancel(CHANNEL, it.hashCode()) }
+        dismiss()
       }
       if (choice == 0) {
         check(prefs.edit().clear().commit())
@@ -142,9 +147,14 @@ internal object Reminders {
         return status("notifications")
       if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) return status("alarms")
       val now = System.currentTimeMillis()
-      val rows = reminderPlan(current, choice, now)
+      val daily = Daily(current)
+      val rows = reminderPlan(daily, choice, now)
       val expected = prefs.getLong("next", 0)
-      val last = prefs.getLong("last", 0)
+      val recorded = prefs.getLong("last", 0)
+      val last = lastReminderWithinLead(recorded, now)
+      // Notification timeouts use elapsed time, so moving the clock past a
+      // Jamaat can leave its old reminder on screen after the prayer begins.
+      if (recorded != last || (clockChanged && recorded in 1L..now)) dismiss()
       val due = rows.firstOrNull { it.deliverable(now, expected, last) }
       // A foreground refresh must not skip an alarm already in transit.
       if (source != null && !changed && due != null && delivery == 0L) return status()
@@ -154,9 +164,10 @@ internal object Reminders {
       alarms.setExact(AlarmManager.RTC_WAKEUP, next.at, token(next.at))
       val edit = prefs.edit().putInt("minutes", choice).putString("source", current).putLong("next", next.at)
       if (fire != null) edit.putLong("last", fire.jamaat)
+      else if (recorded != last) edit.remove("last")
       check(edit.commit())
       selected = choice
-      if (fire != null) post(context, notifications, fire)
+      if (fire != null) post(context, notifications, fire, daily)
       status()
     } catch (_: Exception) {
       status("failed")

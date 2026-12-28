@@ -23,6 +23,8 @@ class PrayerSilenceModule : Module() {
     AsyncFunction("isBackgroundRestricted") {
       context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
     }
+    AsyncFunction("getHistory") { HistoryStore.entries(context) }
+    AsyncFunction("clearHistory") { HistoryStore.clear(context) }
     AsyncFunction("getStatus") { Scheduler(context).run() }
     AsyncFunction("replaceSchedule") { start: Double, end: Double ->
       Scheduler(context).run(Window(start.toLong(), end.toLong(), false))

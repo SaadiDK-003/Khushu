@@ -84,6 +84,23 @@ class DailyTest {
     assertEquals(listOf("jumuah"),current.ids)
   }
 
+  @Test fun revokingExactAlarmsLeavesAnIndependentReleaseAndNeverExtendsAWindow() {
+    val session = Session(100L, 200L, listOf("fajr"))
+    var now = session.start
+    val exact = mutableListOf<Long>()
+    val fallback = mutableListOf<Long>()
+    assertTrue(session.protectEnd({ now }, { exact.add(it) }, { exact.add(it) }, { fallback.add(it) }))
+    assertEquals(listOf(200L, 120200L), exact)
+    exact.clear()
+    assertEquals(listOf(session.end), fallback)
+    assertThrows(SecurityException::class.java) {
+      session.protectEnd({ now }, {}, {}, { throw SecurityException() })
+    }
+    assertFalse(session.protectEnd({ now }, {}, {}, { now = session.end }))
+    now = session.start
+    assertFalse(session.protectEnd({ now }, {}, { now = session.end }, { fail("already expired") }))
+  }
+
   @Test fun ambiguousFutureDateDoesNotDropIndependentPrayers() {
     val saved = JSONObject(base).put("zone","Europe/London").put("city","London").put("latitude",51.5074).put("longitude",-0.1278)
     saved.getJSONObject("plans").getJSONObject("dhuhr").put("jamaat","01:30")
@@ -111,6 +128,30 @@ class DailyTest {
     assertEquals(later + 390 * 60000L, coverage.next(later, 0)!!.start)
   }
 
+  @Test fun ninetyDaysOfBoundaryRebuildsKeepFivePrayersAndUniqueAlarms() {
+    val midnight = at("00:00")
+    var boundary = midnight
+    repeat(90) { day ->
+      val date = LocalDate.of(2026,12,25).plusDays(day.toLong())
+      val noon = if (date.dayOfWeek == java.time.DayOfWeek.FRIDAY) "jumuah" else "dhuhr"
+      for (prayer in listOf("fajr", noon, "asr", "maghrib", "isha")) {
+        // Each end receiver starts with only the saved source and current time.
+        val coverage = Daily(base).resolve(boundary)
+        val starts = coverage.upcomingStarts(boundary, 0)
+        assertEquals(6, starts.size)
+        assertTrue(starts.zipWithNext().all { (a,b) -> a < b })
+        val session = coverage.next(boundary, 0)!!
+        assertEquals(starts.first(), session.start)
+        assertEquals(listOf(prayer), session.ids)
+        assertEquals(day.toLong(), (session.start - midnight) / 86_400_000L)
+        assertEquals(starts[1], coverage.next(session.end, 0)!!.start)
+        boundary = session.end
+      }
+    }
+    assertEquals(midnight + 90L * 86_400_000L + 390 * 60_000L,
+      Daily(base).resolve(boundary).next(boundary, 0)!!.start)
+  }
+
   @Test fun mergedEndSuppressionSurvivesReconstruction() {
     val saved = JSONObject(base)
     saved.getJSONObject("plans").getJSONObject("asr").put("azaan","13:50")
@@ -134,6 +175,30 @@ class DailyTest {
     assertEquals(5400000L,daily.rows(first.minusDays(1)).last().let { it.end-it.start })
     assertEquals(listOf("jumuah"),daily.rows(first)[1].ids)
     assertEquals(900000L,daily.rows(first.plusDays(28)).last().let { it.end-it.start })
+  }
+
+  @Test fun finalTaraweehCrossesMidnightAndRegularIshaReturnsWithoutRepublishing() {
+    val day = 86_400_000L // Karachi has no seasonal clock change.
+    for (days in listOf(29, 30)) {
+      val saved = JSONObject(base)
+      val overrides = JSONObject("""{"isha":{"jamaat":"23:40","duration":60,"lead":0},
+        "fajr":{"jamaat":"05:30","lead":0,"duration":15}}""")
+      saved.getJSONObject("special").put("ramadan", JSONObject().put("enabled", true)
+        .put("days", days).put("first", "2026-12-25").put("overrides", overrides))
+      val source = saved.toString()
+      val offset = (days - 1) * day
+      val during = at("00:15") + offset
+      val night = Daily(source).resolve(during).next(during, 0)!!
+      assertEquals(listOf("isha"), night.ids)
+      assertEquals(at("23:40") + offset - day, night.start)
+      assertEquals(at("00:40") + offset, night.end)
+
+      // Reconstruct as the end receiver would with no app launch or new save.
+      val starts = Daily(source).resolve(night.end).upcomingStarts(night.end, 0)
+      assertEquals(at("05:30") + offset, starts.first())
+      assertEquals(at("19:30") + offset, starts[4])
+      assertEquals(at("06:30") + offset + day, starts[5])
+    }
   }
 
   @Test fun gapsAndFoldsRejected() {

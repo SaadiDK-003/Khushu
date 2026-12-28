@@ -8,7 +8,7 @@ import {
   prayers,
   validPlan,
 } from "../src/domain/prayers.ts";
-import { monthUrl, parseMonth } from "../src/domain/calendar.ts";
+import { calendarCache, monthUrl, parseMonth } from "../src/domain/calendar.ts";
 
 const pk = preset("Karachi");
 const date = "2026-12-24";
@@ -82,6 +82,17 @@ test("compare the complete leap month and isolate the cache by settings", () => 
     assert.notEqual(monthUrl(pk, feb), monthUrl(choice, feb));
     assert.throws(() => parseMonth(fixture(), choice, feb));
   }
+});
+test("calendar cache preserves validated times and drops unrelated response fields", () => {
+  const response = fixture();
+  response.data[0].meta.extra = "discard-me";
+  response.data[0].timings.Sunrise = "discard-me";
+  response.data[0].date.extra = "discard-me";
+  const month = parseMonth(response, pk, feb);
+  const stored = JSON.stringify(calendarCache(month, pk));
+  assert.ok(!stored.includes("discard-me"));
+  assert.deepEqual(parseMonth(JSON.parse(stored), pk, feb), month);
+  assert.throws(() => parseMonth(JSON.parse(stored), preset("Lahore"), feb));
 });
 test("one malformed date, time or zone invalidates the entire comparison", () => {
   for (const corrupt of [

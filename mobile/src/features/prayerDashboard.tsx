@@ -1,3 +1,4 @@
+import { SilenceHistory } from "./SilenceHistory";
 import { PrayerReminders } from "./PrayerReminders";
 import { AboutKhushu } from "./AboutKhushu";
 import { BackupRestore } from "./BackupRestore";
@@ -13,7 +14,7 @@ import { scopeOn, selectedPlan } from "../domain/special";
 import { Temporal } from "@js-temporal/polyfill";
 import { SpecialSchedules } from "./specialSchedules";
 import { NextJamaat, DurationSetting } from "./dailyPreview";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   BackHandler,
   Platform,
@@ -66,6 +67,8 @@ function Retry() {
 }
 export function PrayerDashboard({ openSilence }: { openSilence: () => void }) {
   const [setup, showSetup] = useState(false);
+  // Preserve the previous behavior when leaving setup via a tab or shortcut.
+  useLayoutEffect(() => () => showSetup(false), []);
   const { lang } = useUI();
   const data = usePreferences((s) => s.data);
   if (!data) return <Retry />;
@@ -99,6 +102,8 @@ function Schedule({
   const nameFor = (id: Entry["id"], day: string) =>
     scopeOn(day, id, special) === "jumuah" ? t.jumuah : t[id];
   const [offset, moveBy] = useState(0);
+  // Reopen Prayers on today even when React retains the previous screen.
+  useLayoutEffect(() => () => moveBy(0), []);
   const [suggestion, suggest] = useState<string>();
   const [sheet, open] = useState<"city" | Entry["id"]>();
   const { width, height, fontScale } = useWindowDimensions();
@@ -652,7 +657,7 @@ export function SettingsScreen({ developer }: { developer: () => void }) {
   const { data, saveSettings } = usePreferences();
   const now = useNow();
   const [picker, set] = useState<
-    "city" | "advanced" | "compare" | "backup" | "about"
+    "city" | "advanced" | "compare" | "backup" | "about" | "history"
   >();
   const [offset, shift] = useState(0);
   const [error, fail] = useState(false);
@@ -748,6 +753,9 @@ export function SettingsScreen({ developer }: { developer: () => void }) {
       )}
       {picker === "about" && <AboutKhushu close={() => set(undefined)} />}
       {picker === "backup" && <BackupRestore close={() => set(undefined)} />}
+      {picker === "history" && (
+        <SilenceHistory close={() => set("advanced")} />
+      )}
       {picker === "advanced" && (
         <Sheet title={advanced} close={() => set(undefined)}>
           {error && (
@@ -797,6 +805,16 @@ export function SettingsScreen({ developer }: { developer: () => void }) {
               }}
             />
             <Divider />
+            {lang === "en" && Platform.OS === "android" && (
+              <>
+                <SettingRow
+                  icon="history"
+                  title="Silence history"
+                  press={() => set("history")}
+                />
+                <Divider />
+              </>
+            )}
             <BatteryHelp />
             <SettingRow
               icon="developer"

@@ -1,5 +1,139 @@
 # Khushu Android verification
 
+## [Android preview a46afb54](https://expo.dev/accounts/khushu-namaz-app/projects/khushu/builds/a46afb54-fb58-4495-88a5-b85bc7e071b5) · 28 December 2026
+
+Submitted one Android preview APK with the existing EAS signing credentials and `--no-wait`. Includes DND backup recovery, tab switching improvements and local Silence History. Build completion and physical testing pending.
+
+## Silence history · 28 December 2026
+
+Reused emulator-5566 on API 35. An isolated APK compiled from Scheduler, Receivers, ReleaseJob, Daily, Window, History and HistoryStore ran one synthetic daily Asr interval with policy and exact alarm access. Killed its process before each boundary via adb shell am kill. Android dumpsys notification recorded DND on at 14:47:00.077 PKT (+77 ms), off at 14:48:00.096 (+96 ms) and the external ringer normal at 14:48:00.099. The history read after process restart returned a single confirmed Asr record with timestamps 14:47:00.083 and 14:48:00.096. History was empty before activation and after clearing. Verified six starts and one end still pending after clearing via dumpsys alarm. Removed the trial APK and verified DND off.
+
+In Expo Go opened Settings → Advanced settings → Silence history. Confirmed the unsupported-build message and return to Advanced settings. Used a temporary read-only copy of the emulator record and a labelled Android 11 sample to check layout and expansion. Removed both fixtures. The full Expo bridge, physical-device delivery, history clearing through the production UI and long idle still need a new signed APK. No physical phone changes, calls or Expo build.
+
+Passed 40 standalone Kotlin JUnit tests, 95 JS tests, type checking and lint. History uses a separate local store. Tests cover duplicate starts and retries, early ends, revision and window mismatches, clearing, retention, malformed input, missing ends and request-only states.
+
+## Tab response · 28 December 2026
+
+Restarted the existing SVT_Test_API_35 AVD on emulator-5566 in read-only mode, standard 1080 × 2340. Expo Go 58.0.6 via npm run start:go, English, five saved Karachi suggestions. The new dashboard mounts pages on first visit, then uses React Activity to disconnect hidden effects and preserve the rendered trees. The native status subscription stays above the tabs. No scheduling or permissions changes.
+
+Each run warmed up Silence → Settings → Prayers, reset gfxinfo and repeated the loop four times with 850 ms pauses between adb input taps. Paired UP eventTime from dumpsys input with the first app FrameCompleted from dumpsys gfxinfo host.exp.exponent framestats for each tap. Two runs per version, 24 measured switches each. This estimates first visual response, excluding initial visits. It does not measure when every detail finishes drawing.
+
+| Median response | Original | Updated |
+| --- | ---: | ---: |
+| Silence | 148.3 ms | 73.4 ms |
+| Settings | 160.7 ms | 67.9 ms |
+| Prayers | 243.9 ms | 88.0 ms |
+| Combined | 160.7 ms | 81.4 ms |
+
+Mean 186.9 → 78.5 ms. Android flagged 34/120 frames before and 25/25 after. Fewer frames were drawn, but the remaining frames still missed deadlines. No claim of smooth 60 fps or production phone speed. Retaining visited pages can increase memory use. Recheck response, memory and actual DND delivery on the signed APK. Expo Go only supports the silence preview.
+
+Checked all three pages, the five saved times, tomorrow → another tab → today, countdown across a hidden minute boundary and System → Dark → System. Left the emulator on Prayers. Passed npm test (93), npm run typecheck, npm run lint and git diff --check.
+
+## Recovery after losing exact alarms · 27 December 2026
+
+Reused emulator-5566 (Android 15, API 35), automatic clock, synthetic one-minute daily Isha. Installed an isolated trial APK with the current Window, Daily, Scheduler, Receivers and ReleaseJob Kotlin sources. DND access granted throughout. The signed preview and physical phone were untouched. Tested using adb shell am kill, appops, dumpsys alarm, jobscheduler, notification, audio and power. No calls.
+
+- Killed the background process during active silence and denied SCHEDULE_EXACT_ALARM. The inexact alarm and one-time job survived. Android started the closed process for ReleaseJob. DND off at 21:50:06.325 for a 21:50 end with access still denied. The job cancelled itself during cleanup. Adjusted cleanup so the running job finishes normally and refreshed the elapsed job delay on wall-clock changes.
+- Recompiled and repeated the denial with screen awake. DND on at 21:51:11.929 in an already active period. Due 21:52, DND off at 21:52:12.092 (+12.092 s), ringer normal at 21:52:12.103. JobScheduler recorded jobFinished. No access restoration or activity launch required for release. Restoring permission afterwards rebuilt six starts and one end. Both recovery methods remain subject to Android delays. No exact delivery guarantee after revocation.
+
+- Ordinary automatic silence with exact access restored, screen asleep and process killed before each boundary. DND started at 21:53:00.093 (+93 ms), stopped at 21:54:00.079 (+79 ms) and external ringer normal at 21:54:00.085. The job, backup and retry were gone. Six starts and one end remained. Removed the trial package. DND off, automatic clock on, original Khushu visible.
+- Passed standalone JUnit (36), npm test (93), npm run typecheck, npm run lint and git diff --check. Full bundled build, physical phone, permission loss in deep idle, clock change and one-time test recovery remain unverified for this change.
+
+## [Android preview 7b6faad4](https://expo.dev/accounts/khushu-namaz-app/projects/khushu/builds/7b6faad4-42bd-4c39-b99f-15b39a8134fa) · 27 December 2026
+
+Submitted one Android preview APK with the existing EAS signing credentials and `--no-wait`. Includes DND recovery and status, reminders, display caching, permission and privacy changes. EAS reported intermittent Android dependency download failures at submission. No monitoring or retry.
+
+**Upgrade on RMX3268, Android 11.** EAS finished. Verified APK package, minimum SDK 29 and signing certificate against the installed preview. Installed in place with `adb install -r --no-streaming` at 20:56:50 PKT. Installed APK SHA-256 matched the download. Before launching the update, all seven daily alarm timestamps matched the originals. Fajr 06:30–06:45, Dhuhr 13:30, Asr 16:45, sunset-based Maghrib 17:54, Isha 19:45 and following Fajr 06:30. Policy access and battery exemption retained. DND off and both ringer modes normal. Widget provider registered without a placed instance before and after. No overlay or legacy shared-storage permissions. Verified packaged cloud and transfer exclusions using aapt2.
+
+**Same signed APK, API 35 emulator.** Used synthetic dates with the five saved suggestions. Five-minute Fajr reminder showed the correct 06:30 Karachi time. Advancing to 06:29:50 after delivery left that notification visible at 06:30:16. DND started with the app in the background. Turning off DND manually produced “Do Not Disturb is off” and the phone remained audible. End this period advanced the display and alarms to Dhuhr without disabling daily silence.
+
+**Realme follow-up.** Silence showed Scheduled, all five prayers and coverage through 3 January. Regular reminders off. Requested a one-minute developer notification at 21:02:42 PKT, went Home and ran adb shell am kill. Confirmed process absent before delivery. Android recorded the post at 21:03:42.133. Cold activity launch took 1404 ms via am start -W. Opened and cancelled the share chooser. Saved Khushu-20261227-210422.json in Downloads/Khushu and opened the restore preview. All five times matched, including 17:53 for today's Maghrib. No import applied. At 21:06:30 all seven alarm timestamps still matched, DND off and ringer normal. Mixed UI session via dumpsys gfxinfo had 29/194 janky frames. No physical call, overnight idle, live DND transition or placed widget verified in this run.
+
+**Emulator recovery limitation.** With Dhuhr active, advanced the test clock and denied exact alarms at 13:44:41. Only an inexact backup remained with a delivery window extending about 11 minutes beyond 13:45. DND was still active 53 seconds after the scheduled end. Restored exact access and observed DND off at 13:45:53.664. Independent backup release remains unverified. Restored automatic time, permissions and original off states for daily silence and reminders. No alarms left on the emulator.
+
+**Dedicated Realme tab test.** Cancelled the restore preview. Two runs each warmed all three tabs, reset gfxinfo and repeated Prayers → Silence → Settings → Prayers four times with 850 ms pauses. Android flagged 20/20 frames in each run, including 12 slow UI thread and 12 slow bitmap upload counts per run. Grouped framestats at gaps over 500 ms into 12 groups per run. Median first frame duration (intended vsync to frame completed) across eight visits per tab was 61.4 ms for Silence, 38.2 ms for Settings and 59.7 ms for Prayers. These are frame durations only. No matched pre-upgrade baseline. At 21:08:58 all seven alarms, DND, ringer, access and battery exemption still matched pre-upgrade state. No Khushu wake lock observed in the sampled power dump.
+
+## Security and privacy review · 27 December 2026
+
+On the same API 35 emulator, the installed APK hash matched ccab3c63 and apksigner verified the v2 signature. Inspected the packaged manifest with aapt2 and dumpsys package. No debug flag, automatic backup disabled, Khushu receivers and file providers private. No location, contact, microphone or call-log permissions. Daily silence was off and DND access was not granted. No active silence trial in this audit.
+
+The existing signed APK declared overlay access and legacy storage permissions capped at API 32. Added Expo blockedPermissions for those three entries. Verified removal directives and allowBackup=false in an isolated expo prebuild. Compiled and linked the new data extraction rules with aapt2 and installed an isolated test APK with those rules. Emulator Backup Manager was disabled. Verify the next merged release manifest and real device transfer before release.
+
+The existing preview rejected an incomplete JSON file and previewed all five Karachi times from a valid synthetic file. Cancelled both the import and Android share chooser. No data was sent. Removed the test files and trial package. Retest export, share and restore on Android 11 and 15 with the new APK. AlAdhan cache filtering and old-format reads passed local tests. No live calendar download. No obvious private keys or common credential patterns in the current tracked files. This was not a Git history scan.
+
+Both npm audit and npm audit --omit=dev reported eight dependency entries (two high, six moderate). The high entries were css-select and domutils under react-native-svg. Khushu uses bundled SVG components. No remote or backup-supplied SVG parsing path was identified. Other findings included css-what and minimatch under Expo fingerprinting. No compatible patched versions were found in the installed ranges. Recheck upstream fixes before release. No forced overrides or Expo downgrade. Gradle 9.4.1 is in the affected range of [GHSA-586q-8676-p43g](https://github.com/gradle/gradle/security/advisories/GHSA-586q-8676-p43g). No precompiled Gradle script plugins were found under the inspected source sets. Recheck when changing the build toolchain.
+
+Passed 93 JS tests, 35 Kotlin tests, type checking, lint and git diff --check. No changes to silence scheduling or alarm identities.
+
+## Battery and tab performance · 27 December 2026
+
+Reused one API 35 emulator at 1080 × 2340 with five suggested Karachi Jamaats saved. Signed preview ccab3c63 had daily silence and reminders off, no widget placed and no pending Khushu alarms. No phone settings changed. Three cold activity launches after Home and background process kill took 1125, 1065 and 978 ms according to Android `am start -W`. These timings exclude any remaining splash and JavaScript initialization. After warm-up, 36 switches produced 55 janky frames out of 180. Signed process PSS was about 116 MiB after startup, 125 MiB after switching and 119 MiB after backgrounding.
+
+The signed app stayed in the background while Expo Go was profiled. Its process CPU time was unchanged over one minute and increased by about 0.14 s over a subsequent roughly 16-minute idle sample. No held Khushu wake lock or scheduled job was seen in the sampled dumps. This is a short idle check without active automation. Battery drain with a widget, reminders, or scheduled DND on a real phone remains unmeasured.
+
+**Display reuse.** Only the last set of display inputs is retained for each of Next Jamaat, seasonal notices and the Silence preview. A fresh instant selects the current prayer. Each date or saved input change invalidates the relevant result. Publishing and native receivers do not consume these caches.
+
+Expo Go, same emulator and five saved times. Each run used one warm-up loop followed by six Prayers → Silence → Settings → Prayers loops with 850 ms pauses. Captured `dumpsys gfxinfo host.exp.exponent framestats` and user plus system process CPU ticks. Third run relaunched each version.
+
+| Run | Original janky frames | With reuse | Original CPU | With reuse |
+| --- | --- | --- | --- | --- |
+| 1 | 27/90 | 24/90 | 9.89 s | 5.18 s |
+| 2 | 26/90 | 26/90 | 6.67 s | 5.32 s |
+| 3 | 29/110 | 30/112 | 8.64 s | 8.80 s |
+
+Combined 82/290 vs 80/292. Results varied, including a separate 12-switch JS thread sample of 2.87 s vs 2.98 s. No consistent device smoothness or battery improvement established. A separate Node microbenchmark of the three calculations across six visits, with a fresh timetable object per run, gave median 66.85 ms vs 3.87 ms across 12 alternating pairs after warm-up. Outputs matched. This isolates calculation cost and excludes rendering.
+
+Passed npm test (92), typecheck, lint, standalone Kotlin JUnit (35) and git diff --check. No native scheduling changes in this audit. The signed preview remains on Prayers. Retest the new code with active silence on a future bundled build.
+
+## Offline prayer reminders · 27 December 2026
+
+Reused the running Android 15 emulator. Installed a separate temporary APK compiled from the Kotlin reminder and daily receivers, with synthetic Friday times in Karachi. Disabled Wi-Fi and mobile data and verified no default network. Measured Android notification enqueue times, not audible alerts. The normal signed preview was installed separately for viewing.
+
+| Test | Observed |
+| --- | --- |
+| Notifications denied | Reported missing access and queued no reminder. Daily alarms intact. |
+| Jummah 15 minutes, screen asleep, trial process killed | 12:46:00.087 (+87 ms) |
+| Jummah 10 minutes, screen asleep, Battery Saver | Deferred until saver was disabled, 12:51:12.697 (+12.697 s) |
+| Jummah 5 minutes, forced deep idle with display awake | Deferred until idle ended, 12:56:05.406 (+5.406 s) |
+| Jummah silence in forced idle | On 13:01:00.074, off 13:02:00.092, normal ringer. Process killed before both alarms. |
+| Revised Asr 10 minutes, process killed | 16:35:00.074 (+74 ms). Correct 4:45 PM Karachi label. |
+| Revised Isha 5 minutes, Battery Saver and forced idle, temporary battery exemption | 19:40:00.102 (+102 ms). Correct 7:45 PM Karachi label. |
+
+The first three reminders used the previous text. Advancing the test clock left an old countdown visible past Jummah. With the revised code, advancing beyond Asr cleared the notification, and rolling back to Friday midday restored the correct upcoming Jummah reminder. Changing the Isha timetable moved only the reminder. Clearing the source, restoring it and switching reminders off kept the six silence starts and one end unchanged. Final Off removed the pending and posted reminder.
+
+Removed the temporary exemption and trial APK, restored connectivity and automatic time, and verified normal ringer, DND off and no trial alarms. No physical notification delivery test. Battery Saver and deep idle can still delay unexempted reminders.
+
+## Jummah and Ramadan checks · 27 December 2026
+
+**Phone report.** The user observed successful Asr silence from 16:45 to 17:00 and a shortened Isha trial from 19:30 to 19:35 instead of the usual 19:45 to 20:00. No device logs, call results or drift measurements were collected for these observations. The current saved Isha setting was not inspected.
+
+**Schedule comparison.** Used the existing API 35 emulator profile and a temporary APK compiled from Daily, Window, Scheduler and Receivers. Generated 268 JavaScript daily reviews for Karachi with a synthetic first fast of Friday 25 December 2026. For 29 and 30 days, checked every date from two days before the first fast to the second day after the final fast, with enabled overrides, disabled overrides, exclusions and no Jummah replacement. Native Daily.verify accepted all 10,854 window comparisons, including overlapping review dates. These dates are test fixtures only.
+
+**Alarm trials.** Published one 29-day synthetic schedule with DND and exact-alarm access. Advanced the emulator clock between periods. Killed the background trial process before and during each period and turned off the screen. Android reported the following transitions in Karachi time. No phone calls were made.
+
+| Synthetic date | Period | Scheduled | DND on | DND off |
+| --- | --- | --- | --- | --- |
+| Dec 24 | First Taraweeh evening | 20:15–20:16 | +77 ms | +67 ms |
+| Dec 25 | Friday Jummah, one minute before 13:01 | 13:00–13:02 | +63 ms | +135 ms |
+| Jan 22 | Regular Isha on the evening of the last fast | 19:45–19:46 | +66 ms | +85 ms |
+
+The ringer returned to normal after each end. Android queued Asr after Jummah with no second Dhuhr start, then Ramadan Dhuhr at 13:15 on Saturday. After the final fast, the next day showed 06:30, 13:30, 16:45, 18:12 and 19:45. Removed the test APK, restored automatic time, verified DND off and no trial alarms. The clock jumps exercise recalculation, not uninterrupted month-long delivery. Live alarm trials covered the 29-day profile only.
+
+Passed 90 JavaScript tests under both local and America/Los_Angeles time zones, 33 Kotlin JUnit tests including the final Taraweeh crossing midnight, type checking, lint and git diff --check. No production code changed for this verification.
+
+## Sound preferences and exact-alarm access · 27 December 2026
+
+Android 15 emulator, isolated APK compiled from the Kotlin scheduler and receivers with a short synthetic recurring period already in progress. The temporary test activity set the initial vibrate state. No new audio permissions in Khushu. No test calls.
+
+- With the process killed during silence, the ringer returned to vibrate at 16:07:00.077 PKT (+77 ms). With manual priority DND already on, Khushu's rule was inactive at 16:08:02 and manual DND remained active.
+- Baseline with DND access retained and exact alarm access revoked during silence via appops lost all its pending alarms. At 16:09:04 the rule was still active after a 16:09 end. Granting exact alarm access again released the rule and restored scheduling.
+- With an initial inexact backup requested 30 seconds after the 16:10 end, Android kept the backup after revocation and released DND at 16:11:22.288 (+82.288 s). The test activity remained closed. The final implementation requests the backup five seconds after the end to leave time for normal cancellation.
+- Final fallback timing trial with exact access revoked during the period and only the inexact fallback remaining. End due 16:12:00, fallback requested for 16:12:05, DND off at 16:12:28.102 (+28.102 s from end), ringer normal at 16:12:28.105. Exact access still denied. Longer windows or idle can cause longer delays. Regranting access restored six starts and one end.
+- Rebooted during silence at 16:12:43. The unlocked emulator started RecoveryReceiver at 16:13:26.556. Confirmed active DND and all three release alarms. Killed the process. DND off at 16:14:00.081 (+81 ms), normal ringer at 16:14:00.083. Only the next end and six starts remained.
+- Manually switching DND off snoozed the rule even though its Android condition remained true. On a fresh status read the revised scheduler returned dndOff=false before the override and true after it. Audio remained normal. Removed the test package. The new Silence screen wording needs a bundled UI check.
+- JVM simulation rebuilt the rolling timetable across 450 consecutive prayer boundaries over 90 Karachi dates, checking Friday replacement and six distinct future starts. This measures schedule calculation only. It cannot establish 90 days of Android delivery.
+- Passed 32 standalone Kotlin tests, 88 JavaScript tests, type checking, lint and git diff --check. The separate one-time developer test uses the same inexact protection but was not exercised here. No new Expo build or physical verification.
+
 ## Android 15 emulator reliability checks · 27 December 2026
 
 **Reboot and deep idle.** A second isolated trial used the app's recovery receiver and broadcast filters. Verified a new boot ID, an unlocked Android user and a system broadcast starting RecoveryReceiver without launching the activity. Six starts and one end returned. Simulated unplugged power, killed the background process, put the display to sleep and forced deep idle. Android recorded DND on at 15:54:00.078 PKT (+78 ms). Killed the process again. DND off at 15:55:00.078 (+78 ms), external ringer normal at 15:55:00.080. Confirmed IDLE and Asleep before waking. Six starts and one end remained, with no pending retry. Removed the trial package. Pre-unlock recovery and the production APK's full boot path remain unverified.

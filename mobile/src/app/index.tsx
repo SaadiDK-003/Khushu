@@ -6,7 +6,15 @@ import { Notice } from "../features/Notice";
 import { Sheet } from "../features/Sheet";
 import { PrayerDashboard, SettingsScreen } from "../features/prayerDashboard";
 import { words } from "../features/prayerLabels";
-import { type ComponentRef, memo, useCallback, useRef, useState } from "react";
+import {
+  Activity,
+  useMemo,
+  type ComponentRef,
+  memo,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import {
   Platform,
   Pressable,
@@ -44,6 +52,9 @@ import {
   type Language,
 } from "../features/presentation";
 
+const PrayersPage = memo(PrayerDashboard);
+const SettingsPage = memo(SettingsScreen);
+const SilencePage = memo(DailySilence);
 const Mark = memo(BrandMark);
 const Icon = memo(DashboardIcon);
 const languages = { en: "English", ur: "اردو", ar: "العربية" };
@@ -109,30 +120,54 @@ export default function Home() {
     </Appearance.Provider>
   );
 }
-function Dashboard({
-  chosen,
-  change,
-}: {
+type DashboardProps = {
   chosen?: Language;
   change: (next?: Language) => void;
+};
+
+type Tab = "prayers" | "silence" | "settings";
+
+// Keep the native subscription alive above the pages. Tab changes alone
+// shouldn't create a new controls object for Silence or the editors.
+function Dashboard(props: DashboardProps) {
+  const controls = useSilence();
+  return <Tabs {...props} controls={controls} />;
+}
+
+function Tabs({
+  controls,
+  chosen,
+  change,
+}: DashboardProps & {
+  controls: ReturnType<typeof useSilence>;
 }) {
   const { colors: c, lang } = useUI(),
     t = translations[lang];
   const { width, height, fontScale } = useWindowDimensions();
-  const [tab, setTab] = useState<"prayers" | "silence" | "settings">("prayers");
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  function go(next: typeof tab) {
-    if (next === tab) return;
-    // Preserve the shared header while opening each screen at the top.
+  const [{ tab, visited }, navigate] = useState<{ tab: Tab; visited: Tab[] }>({
+    tab: "prayers",
+    visited: ["prayers"],
+  });
+  const go = useCallback((next: Tab) => {
     scroll.current?.scrollTo({ y: 0, animated: false });
-    setTab(next);
-  }
+    navigate(({ visited }) => ({
+      tab: next,
+      visited: visited.includes(next) ? visited : [...visited, next],
+    }));
+  }, []);
+  const openPrayers = useCallback(() => go("prayers"), [go]);
+  const openSilence = useCallback(() => go("silence"), [go]);
   const showTagline = tab === "prayers" && height > 810;
-  const controls = useSilence();
   const { status: s, failed, busy, run } = controls;
   const [duration, select] = useState<TestDuration>(1);
   const [review, show] = useState<ReturnType<typeof preview>>();
   const [developer, setDeveloper] = useState(false);
+  const editor = useMemo(
+    () => ({ ...controls, openSilence }),
+    [controls, openSilence],
+  );
+  const openDeveloper = useCallback(() => setDeveloper(true), []);
   const [picker, pick] = useState(false);
   const format = useTimeFormat();
   const bridge = silence;
@@ -239,20 +274,27 @@ function Dashboard({
             <Icon name="down" size={16} color={c.accent} />
           </Pressable>
         </View>
-        <SilenceContext.Provider
-          value={{ ...controls, openSilence: () => go("silence") }}
-        >
-          {tab === "silence" && (
-            <DailySilence
-              controls={controls}
-              openPrayers={() => go("prayers")}
-            />
+        <SilenceContext.Provider value={editor}>
+          {/* Mount on first visit. Hidden activities retain their views but
+              disconnect effects such as the minute clock and battery checks. */}
+          <Activity mode={tab === "prayers" ? "visible" : "hidden"}>
+            <View style={{ gap: 12 }}>
+              <PrayersPage openSilence={openSilence} />
+            </View>
+          </Activity>
+          {visited.includes("silence") && (
+            <Activity mode={tab === "silence" ? "visible" : "hidden"}>
+              <View style={{ gap: 12 }}>
+                <SilencePage controls={controls} openPrayers={openPrayers} />
+              </View>
+            </Activity>
           )}
-          {tab === "prayers" && (
-            <PrayerDashboard openSilence={() => go("silence")} />
-          )}
-          {tab === "settings" && (
-            <SettingsScreen developer={() => setDeveloper(true)} />
+          {visited.includes("settings") && (
+            <Activity mode={tab === "settings" ? "visible" : "hidden"}>
+              <View style={{ gap: 10 }}>
+                <SettingsPage developer={openDeveloper} />
+              </View>
+            </Activity>
           )}
         </SilenceContext.Provider>
         {showTagline && (
@@ -276,7 +318,9 @@ function Dashboard({
             key={item}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === item }}
-            onPress={() => go(item)}
+            onPress={() => {
+              if (item !== tab) go(item);
+            }}
             style={{
               flex: 1,
               minHeight: 64,

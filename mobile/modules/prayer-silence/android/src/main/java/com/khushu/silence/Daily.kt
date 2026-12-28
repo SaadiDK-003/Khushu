@@ -16,13 +16,18 @@ import java.time.ZoneId
 internal data class Session(val start: Long, val end: Long, val ids: List<String>) {
   // Recheck the clock after AlarmManager returns. A late start must never
   // turn silence on after the protected interval.
-  fun protectEnd(clock: () -> Long, armEnd: (Long) -> Unit, armRetry: (Long) -> Unit): Boolean {
+  fun protectEnd(
+    clock: () -> Long, armEnd: (Long) -> Unit, armRetry: (Long) -> Unit,
+    protectAccessLoss: (Long) -> Unit = {}
+  ): Boolean {
     if (clock() !in start until end) return false
     armEnd(end)
     if (clock() !in start until end) return false
     // If Android drops END after lock-screen cleanup, no receiver will be
     // running to arrange a retry. Reserve it before requesting silence.
     armRetry(end + 120_000L)
+    if (clock() !in start until end) return false
+    protectAccessLoss(end)
     return clock() in start until end
   }
 

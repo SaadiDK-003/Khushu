@@ -14,10 +14,10 @@ import {
 import {
   initialDuration,
   occurrences,
-  prepareUpcoming,
   withDuration,
   type Plans,
 } from "../domain/daily";
+import { upcomingForDisplay } from "../domain/displayCache";
 import { usePreferences } from "../data/preferences";
 import { words } from "./prayerLabels";
 import { translations } from "./labels";
@@ -58,7 +58,7 @@ export function NextJamaat({
   const today = dateAt(now, city);
   const lookup = useMemo(() => {
     try {
-      return prepareUpcoming(settings, plans, today, special, excluded);
+      return upcomingForDisplay(settings, plans, today, special, excluded);
     } catch {
       return null;
     }

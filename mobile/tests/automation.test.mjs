@@ -85,3 +85,48 @@ test("an active daily schedule excludes one-time tests even between Jamaats", ()
     true,
   );
 });
+
+for (const days of [29, 30]) {
+  test(`daily silence follows ${days} fasts and restores ordinary times without editing plans`, () => {
+    // Synthetic first fast on Friday. Day 29 is also Friday.
+    const first = "2026-12-25";
+    const midnight = Date.parse(first + "T00:00:00+05:00");
+    const day = 86_400_000;
+    const special = {
+      jumuah: { jamaat: "13:01", lead: 1, duration: 15 },
+      ramadan: {
+        first,
+        days,
+        enabled: true,
+        overrides: { dhuhr: fixed("13:15"), isha: fixed("20:15") },
+      },
+    };
+    const original = structuredClone({ plans, special });
+    const review = (i, excluded) =>
+      dailyReview(settings, plans, special, midnight + i * day, excluded);
+    for (const i of [-2, -1, 0, 1, 27, 28, 29, 30]) {
+      const start = midnight + i * day;
+      const today = review(i).windows.filter((w) => w.start < start + day);
+      assert.equal(today.length, 5);
+      const friday = i === 0 || i === 28;
+      const fasting = i >= 0 && i < days;
+      const taraweeh = i >= -1 && i < days - 1;
+      assert.deepEqual(today[1].ids, [friday ? "jumuah" : "dhuhr"]);
+      assert.equal(
+        localClock(today[1].start, "Karachi"),
+        friday ? "13:00" : fasting ? "13:15" : "13:30",
+      );
+      assert.equal(
+        localClock(today[4].start, "Karachi"),
+        taraweeh ? "20:15" : "19:30",
+      );
+    }
+    const excluded = review(0, ["dhuhr", "isha"]);
+    assert.ok(
+      excluded.windows.every((w) =>
+        w.ids.every((id) => !["dhuhr", "jumuah", "isha"].includes(id)),
+      ),
+    );
+    assert.deepEqual({ plans, special }, original);
+  });
+}

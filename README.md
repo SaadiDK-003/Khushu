@@ -10,6 +10,8 @@ In **Settings**, choose **System** (default), **Light** or **Dark**. System foll
 
 In English, open **Settings → About Khushu & privacy** for the app version, offline storage, Android silence permissions, optional AlAdhan downloads and backup privacy.
 
+In the next Android build, **Settings → Advanced settings → Silence history** shows up to 30 recent automatic periods on this device. Tap a prayer for scheduled times and the recorded start and end. On Android 10–14, “Requests sent” means Khushu sent both commands. On Android 15 and later, “Confirmed” means Android reported Khushu’s rule on and off. Other rules or exceptions can still affect calls. A missing end record does not prove the phone is still quiet. Periods with no recorded start, earlier APKs and one-time developer tests are excluded. Clearing history leaves automation intact. History stays out of shared backups.
+
 ## Android home screen widget
 
 In the next Android build, open Khushu once and save your Jamaat times. Touch and hold an empty part of the home screen, open Widgets and add **Khushu → Next Jamaat**. Tap the [widget](docs/screenshots/widget/fajr.png) to open Khushu. Expo Go cannot install launcher widgets.
@@ -26,7 +28,7 @@ In the next Android build, open **Settings → Prayer reminders** in English. Ch
 
 Reminders follow the selected city's saved Jamaats, including Jummah and enabled Ramadan changes. They follow timetable edits even when the silence schedule has not been updated. Pausing silence or excluding a prayer from silence leaves reminders alone. Switching to a city without a repeating Jamaat pauses reminders until times are available. The reminder choice stays on this phone.
 
-Android controls sound and delivery. Deep sleep can delay a notification. Khushu skips expired reminders and leaves Do Not Disturb and its wake-up allowance alone. Reopen Khushu after a force-stop.
+The next native build shows the scheduled Jamaat time and city in each reminder. Android controls sound and delivery. Battery Saver and deep sleep can delay a notification. If reminders arrive late, check **Settings → Advanced settings → Battery & background activity**. Khushu skips expired reminders and leaves Do Not Disturb and its wake-up allowance alone. Reopen Khushu after a force-stop.
 
 ## Launch screen
 
@@ -59,6 +61,10 @@ These are December 2026 examples. Check your mosque’s times as seasons change.
 
 ## Local backup and restore
 
+The next Android build removes overlay and legacy shared-storage permissions. Use the system picker to save and open backup files. Android automatic backup is disabled, and explicit Android 12+ rules exclude local app files, databases and settings from cloud backup and device transfer. To move to a new phone, export a JSON backup and review it there. Check permissions and Daily silence separately.
+
+Optional AlAdhan comparisons now cache only the five validated prayer times per date and the metadata needed to verify the month. Existing cached months remain readable and are replaced on the next download.
+
 In English, open **Settings → Backup & restore**. Choose **Create backup** to save a JSON file in a folder or **Share setup** to choose a recipient or app using your phone’s share menu. Both include all saved cities, schedules and silence preferences. Anyone with a copy can read and customize it. Later edits stay on each phone. No Khushu account or server is involved.
 
 Choose **Restore from file** and select the JSON file. [Use Jamaat times only](docs/screenshots/kh-rev-times-review.png) updates the regular prayers shown for your current city. It keeps your other times, calculation method, prayer selection, special schedules and silence preferences. New prayers use the local default duration and zero lead. Azaan and prayer-start offsets continue to follow their original rules. If the file has no regular times for your city, you can cancel and select another city in Settings.
@@ -87,6 +93,10 @@ Open **Silence → Choose prayers** to [select prayers](docs/screenshots/khi-sel
 6. In the updated native build, use **Silence → Pause silence** between quiet periods. Skip the named period (including any overlapping prayers) or pause for the rest of the scheduled city's day. Android schedules the next eligible period immediately. **Resume now** can start silence during a skipped period. Existing **End now** decisions are preserved. While paused you can save timetable changes and apply them after resuming. Turning daily silence off clears the pause.
 
 The [review](mobile/src/domain/automation.ts) sends a versioned city schedule and epoch windows. [Kotlin](mobile/modules/prayer-silence/android/src/main/java/com/khushu/silence/Daily.kt) checks the windows against an independent calculation before accepting them. Android Adhan 1.2.1 calculates daily beginnings locally. The scheduler registers up to six upcoming starts and protects the nearest end. The native receiver can use the saved current window directly at its start. End and recovery events refresh the rolling week plus guard dates. In Developer settings, App details separates alarm callbacks from requests sent to Android. Neither confirms that a call was silenced. It uses the saved time zone, combines touching periods and arms the end before activating the app rule. Ambiguous or missing local times block a new review. During later clock changes the affected occurrence is skipped and flagged. Check Phone access if Android interrupts scheduling. Release and timing reliability require supervised device tests.
+
+### If Alarms & reminders access changes
+
+On Android 12 and later, turning off exact alarm access during silence can remove both the scheduled end and its retry. Khushu keeps an inexact backup alarm. The next native build also requests a one-time recovery job for the end of that period. Android can delay both backups, especially during idle. Restore access in **Silence → Phone access** for future prayers. If silence persists, check Khushu's rule in Android's Do Not Disturb settings. Other rules and manual Do Not Disturb may still be active.
 
 ## Battery and background activity
 

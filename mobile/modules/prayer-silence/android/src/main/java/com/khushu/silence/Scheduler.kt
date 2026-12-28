@@ -17,10 +17,11 @@ import android.service.notification.ZenPolicy
 private const val START = "com.khushu.app.START"
 private const val RETRY = "com.khushu.app.RETRY"
 private const val END = "com.khushu.app.END"
+private const val FALLBACK = "com.khushu.app.FALLBACK"
 private val lock = Any()
 
 // All receivers and bridge calls share the default process and this single writer.
-internal class Scheduler(private val context: Context) {
+internal class Scheduler(private val context: Context, private val recoveryEnd: Long? = null) {
   private val store = context.getSharedPreferences("quiet.v1", Context.MODE_PRIVATE)
   private val nm = context.getSystemService(NotificationManager::class.java)
   private val alarms = context.getSystemService(AlarmManager::class.java)
@@ -39,6 +40,8 @@ internal class Scheduler(private val context: Context) {
   private var state = "unknown"
   private var exceptions = true
   // Evidence for this snapshot only. Never infer an applied state from the clock.
+  private var historyEvent: HistoryEvent? = null
+  private var originalWindow: Window? = null
   private var requestedState: String? = null
 
   private fun pending(action: String, rev: Long = revision, slot: Int = 0): PendingIntent {
@@ -51,6 +54,25 @@ internal class Scheduler(private val context: Context) {
 
   private fun arm(action: String, at: Long) {
     alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(action))
+  }
+
+  // Android 12+ can remove every exact alarm and kill the process on revocation.
+  // Keep a separate inexact wakeup only while our rule may be active.
+  private fun protectAccessLoss(end: Long) {
+    if (Build.VERSION.SDK_INT >= 31) {
+      // Give the ordinary end receiver time to cancel this before it wakes the phone.
+      alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end + 5_000L, pending(FALLBACK))
+      // Job quotas or a missing service must not break ordinary silence.
+      runCatching { ReleaseJob.schedule(context, revision, end) }
+    }
+  }
+
+  private fun cancelFallback() {
+    if (Build.VERSION.SDK_INT >= 31) {
+      alarms.cancel(pending(FALLBACK))
+      // A running recovery job finishes itself after the release is committed.
+      if (recoveryEnd == null) runCatching { ReleaseJob.cancel(context) }
+    }
   }
 
   private fun cancelStarts(rev: Long = revision) {
@@ -138,12 +160,14 @@ internal class Scheduler(private val context: Context) {
         try {
           alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(RETRY))
           save(store.edit().putLong("retry", at))
+          cancelFallback()
         } catch (_: Exception) {
           error = "failed"
         }
       }
       request(key, false)
       if (state == "inactive") {
+        cancelFallback()
         alarms.cancel(pending(RETRY))
         alarms.cancel(pending(START))
         alarms.cancel(pending(END))
@@ -176,6 +200,7 @@ internal class Scheduler(private val context: Context) {
       request(key, false)
       return
     }
+    protectAccessLoss(w.end)
     save(store.edit().putBoolean("applied", true))
     request(key, now() < w.end)
   }
@@ -257,7 +282,7 @@ internal class Scheduler(private val context: Context) {
       .putLong("start", next.start).putLong("end", next.end))
     check(revision == rev && source == raw && store.getString("sessions", null) == coverage.json())
     cancelStarts(old)
-    for (name in listOf(END, RETRY)) alarms.cancel(pending(name, old))
+    for (name in listOf(END, RETRY, FALLBACK)) alarms.cancel(pending(name, old))
   }
 
   private fun releaseDaily(key: String, event: String?) {
@@ -266,14 +291,21 @@ internal class Scheduler(private val context: Context) {
       try {
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(RETRY))
         save(store.edit().putLong("retry", at))
+        cancelFallback()
       } catch (_: Exception) {
         error = "failed"
       }
     }
     val issue = error
     request(key, false)
+    // Reconciliation can already have advanced the stored window by this point.
+    originalWindow?.let { previous ->
+      val at = if (requestedState == "inactive") time("endRequest") else now()
+      historyEvent = HistoryEvent(revision, previous.start, previous.end, false, at, state == "inactive")
+    }
     if (issue != null) error = issue
     if (state == "inactive") {
+      cancelFallback()
       alarms.cancel(pending(RETRY))
       alarms.cancel(pending(END))
       save(store.edit().remove("retry").remove("releasePending").remove("activating").putBoolean("applied", false))
@@ -284,7 +316,7 @@ internal class Scheduler(private val context: Context) {
   }
 
   private fun activate(key: String, next: Session, event: String?) {
-    if (!next.protectEnd(::now, { arm(END, it) }, { arm(RETRY, it) })) {
+    if (!next.protectEnd(::now, { arm(END, it) }, { arm(RETRY, it) }, ::protectAccessLoss)) {
       releaseDaily(key, event)
       arm(START, now() + 1000)
       return
@@ -297,6 +329,8 @@ internal class Scheduler(private val context: Context) {
       return
     }
     request(key, true)
+    val at = if (requestedState == "active") time("startRequest") else now()
+    historyEvent = HistoryEvent(revision, next.start, next.end, true, at, state == "active")
     save(store.edit().putBoolean("applied", true).remove("activating"))
     // Keep the prearmed RETRY until releaseDaily cancels or replaces it.
   }
@@ -306,6 +340,7 @@ internal class Scheduler(private val context: Context) {
     if (!policy) { error = "access"; return }
     if (!inspect(key)) return
     val applied = store.getBoolean("applied", false) || store.getBoolean("activating", false)
+    if (applied || state == "active") originalWindow = window
     var recover = applied || state == "active" ||
       (store.getBoolean("releasePending", false) && (event == RETRY || !dailyEnabled))
     if (!dailyEnabled || !exact) {
@@ -354,6 +389,10 @@ internal class Scheduler(private val context: Context) {
           activate(key, next, event)
         } else {
           arm(END, next.end)
+          // Job delays count elapsed time, whereas prayer boundaries use wall time.
+          if (event == Intent.ACTION_TIME_CHANGED && Build.VERSION.SDK_INT >= 31) {
+            runCatching { ReleaseJob.schedule(context, revision, next.end) }
+          }
         }
       } else {
         if (recover) releaseDaily(key, event)
@@ -373,8 +412,14 @@ internal class Scheduler(private val context: Context) {
   fun run(replacement: Window? = null, cancel: Boolean = false,
           expected: Long? = null, event: String? = null,
           pause: PauseChoice? = null, review: String? = null, disable: Boolean = false, stopEnd: Long? = null): Map<String, Any?> = synchronized(lock) {
+    historyEvent = null
+    originalWindow = null
     val receivedAt = now()
     if (expected != null && revision != expected) return@synchronized emptyMap()
+    // Daily windows share a revision. A delayed job must never affect a later window.
+    if (recoveryEnd != null && !window.recoveryDue(receivedAt, recoveryEnd,
+        store.getBoolean("applied", false) || store.getBoolean("activating", false),
+        exact)) return@synchronized emptyMap()
     try {
       if (event == START || event == END) {
         val field = if (event == START) "startEvent" else "endEvent"
@@ -428,8 +473,22 @@ internal class Scheduler(private val context: Context) {
     } catch (_: Exception) {
       error = "failed"
     }
+    // Only after all time-critical work. History failure must never change the rule or its status.
+    historyEvent?.let { event ->
+      runCatching {
+        val ids = store.getString("contributors", null).orEmpty()
+        val zone = if (event.active) JSONObject(checkNotNull(source)).getString("zone") else ""
+        HistoryStore.record(context, event, ids, zone)
+      }
+    }
     if (error != null) store.edit().putString("lastIssue", error).apply()
+    // Android can snooze a true rule when the user turns DND off. Report the
+    // filter separately so release/recovery still tracks our own condition.
+    val dndOff = state == "active" && requestedState == null &&
+      runCatching { nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL }
+        .getOrDefault(false)
     mapOf("policy" to policy, "exact" to exact, "state" to state, "error" to error,
+      "dndOff" to dndOff,
       "asOf" to now().toDouble(),
       "dailyCity" to store.getString("city", null), "clockConflict" to store.getBoolean("conflict", false),
       "pauseUntil" to time("pauseUntil").toDouble(), "pauseMode" to store.getString("pauseMode", null),

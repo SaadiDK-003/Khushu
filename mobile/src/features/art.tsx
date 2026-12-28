@@ -1,3 +1,4 @@
+import History from "lucide-react-native/icons/history";
 import Bell from "lucide-react-native/icons/bell";
 import Share2 from "lucide-react-native/icons/share-2";
 import Monitor from "lucide-react-native/icons/monitor";
@@ -51,6 +52,7 @@ import Svg, {
 } from "react-native-svg";
 
 const icons = {
+  history: History,
   bell: Bell,
   monitor: Monitor,
   share: Share2,

@@ -65,3 +65,29 @@ export function parseMonth(
   }
   return output;
 }
+
+// Keep the v1 cache readable while discarding unrelated fields from the API.
+// Only persist the validated five clocks and the fields checked by parseMonth.
+export function calendarCache(month: Calendar, settings: Settings) {
+  const [latitude, longitude, timezone] = places[settings.city];
+  const meta = {
+    latitude,
+    longitude,
+    timezone,
+    method: { id: methods[settings.method] },
+    school: settings.hanafi ? "HANAFI" : "STANDARD",
+  };
+  return {
+    code: 200,
+    data: Object.entries(month).map(([iso, times]) => ({
+      date: { gregorian: { date: iso.split("-").reverse().join("-") } },
+      meta,
+      timings: Object.fromEntries(
+        prayers.map((id) => [
+          id.charAt(0).toUpperCase() + id.slice(1),
+          times[id],
+        ]),
+      ),
+    })),
+  };
+}

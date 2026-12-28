@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Switch, Pressable, View } from "react-native";
 import { silence } from "../../modules/prayer-silence";
 import { usePreferences } from "../data/preferences";
-import { previewForDay } from "../domain/silencePreview";
+import { silenceForDisplay } from "../domain/displayCache";
 import { dailyReview, dailySource } from "../domain/automation";
 import {
   move,
@@ -78,7 +78,7 @@ export function DailySilence({
   const previewPeriods = useMemo(() => {
     if (enabled || !data) return;
     try {
-      return previewForDay(data, today);
+      return silenceForDisplay(data, today);
     } catch {
       return undefined;
     }
@@ -94,6 +94,7 @@ export function DailySilence({
   const blocked =
     !s?.policy || !s.exact || s.state === "disabled" || s.state === "missing";
   const active = enabled && (s.applied || s.state === "active");
+  const dndOff = active && s.dndOff === true;
   const problem = failed
     ? translations.en.failed
     : s?.error &&
@@ -201,7 +202,7 @@ export function DailySilence({
               : problem
                 ? "Check schedule"
                 : s.state === "active"
-                  ? "Active"
+                  ? dndOff ? "Do Not Disturb is off" : "Active"
                   : active
                     ? "Silence requested"
                     : paused
@@ -267,7 +268,7 @@ export function DailySilence({
           period
             ? enabled && !blocked && !problem
               ? active
-                ? "Current quiet period"
+                ? dndOff ? "Scheduled period" : "Current quiet period"
                 : paused
                   ? "Silence resumes with"
                   : "Next quiet period"
@@ -330,12 +331,14 @@ export function DailySilence({
             ? s.pauseMode === "tomorrow"
               ? "Silence is paused for the rest of today."
               : "Skipping one quiet period."
-            : "Silence calls and notifications during your chosen prayers."}
+            : dndOff
+              ? "Your next prayer is still scheduled."
+              : "Silence calls and notifications during your chosen prayers."}
         </Copy>
         {active && bridge && (
           <Action
             disabled={busy}
-            title="End now"
+            title={dndOff ? "End this period" : "End now"}
             press={() => void run(() => bridge.endDaily(s.end))}
           />
         )}

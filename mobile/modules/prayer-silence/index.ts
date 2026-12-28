@@ -20,6 +20,7 @@ export type Status = {
   through: string | null;
   contributors: string | null;
   applied: boolean;
+  dndOff?: boolean;
   policy: boolean;
   exact: boolean;
   state: "none" | "active" | "inactive" | "unknown" | "disabled" | "missing";
@@ -39,7 +40,21 @@ export type Status = {
   startEvent: number;
   endEvent: number;
 };
+export type SilencePeriod = {
+  key: string;
+  ids: string;
+  zone: string;
+  start: number;
+  end: number;
+  started: number;
+  startConfirmed: boolean;
+  ended?: number;
+  endConfirmed?: boolean;
+};
+
 interface Bridge {
+  getHistory?(): Promise<SilencePeriod[]>;
+  clearHistory?(): Promise<void>;
   addListener(
     event: "onStatus",
     listener: (status: Status) => void,

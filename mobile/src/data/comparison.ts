@@ -1,5 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
-import { monthUrl, parseMonth } from "../domain/calendar";
+import { calendarCache, monthUrl, parseMonth } from "../domain/calendar";
 import type { Settings } from "../domain/prayers";
 
 function key(s: Settings, date: string) {
@@ -19,7 +19,7 @@ export async function compare(s: Settings, date: string) {
     if (!response.ok) throw Error("Calendar request failed");
     const body: unknown = await response.json();
     const month = parseMonth(body, s, date);
-    Storage.setItemSync(key(s, date), JSON.stringify(body));
+    Storage.setItemSync(key(s, date), JSON.stringify(calendarCache(month, s)));
     return month;
   } finally {
     clearTimeout(timer);

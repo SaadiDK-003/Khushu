@@ -6,6 +6,15 @@ import org.junit.Test
 class WindowTest {
   private val window = Window(120000, 720000, false)
 
+  @Test fun recoveryOnlyForExpiredAppliedWindowWithLostAccess() {
+    assertTrue(window.recoveryDue(window.end, window.end, true, false))
+    assertFalse(window.recoveryDue(window.end - 1, window.end, true, false))
+    assertFalse(window.recoveryDue(window.end, window.end, false, false))
+    assertFalse(window.recoveryDue(window.end, window.end, true, true))
+    val later = Window(window.end + 1, window.end + 60000, false)
+    assertFalse(later.recoveryDue(later.end, window.end, true, false))
+  }
+
   @Test fun boundaries() {
     assertEquals(Phase.WAIT, window.phase(119999))
     repeat(2) { assertEquals(Phase.APPLY, window.phase(120000)) }

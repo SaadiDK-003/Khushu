@@ -31,3 +31,6 @@ internal fun Window.canEditDaily(
   sameCity: Boolean, activating: Boolean, nextStart: Long
 ) = enabled && revision == expected && sameCity && !activating &&
   phase(now) != Phase.APPLY && nextStart > now
+
+internal fun Window.recoveryDue(now: Long, expectedEnd: Long, applied: Boolean, exact: Boolean) =
+  applied && !exact && end == expectedEnd && now >= end

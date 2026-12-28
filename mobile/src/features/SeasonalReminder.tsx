@@ -2,7 +2,7 @@ import { Notice, NoticeIconBadge } from "./Notice";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { usePreferences } from "../data/preferences";
-import { seasonalReminders } from "../domain/seasonal";
+import { seasonalForDisplay } from "../domain/displayCache";
 import {
   dateAt,
   dateLabel,
@@ -36,7 +36,7 @@ export function SeasonalReminder({
   const [failed, fail] = useState(false);
   const issues = useMemo(
     () =>
-      deferred ? [] : seasonalReminders(settings, today, plans ?? {}, special),
+      deferred ? [] : seasonalForDisplay(settings, today, plans ?? {}, special),
     [settings, today, plans, special, deferred],
   );
   const first = issues[0];

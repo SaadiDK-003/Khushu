@@ -33,6 +33,28 @@ class ReminderPlanTest {
     assertFalse(item.deliverable(at("13:36"), item.at - 60000, 0))
   }
 
+  @Test fun delayedReminderShowsTheCityJamaatClockAndExpiresAtJamaat() {
+    val city = Daily(source)
+    val item = reminderPlan(city, 15, at("12:00")).first()
+    assertEquals("1:45 PM", item.clock(city.zone, false))
+    assertEquals("13:45", item.clock(city.zone, true))
+    assertTrue(item.deliverable(at("13:44"), item.at, 0))
+    assertFalse(item.deliverable(at("13:45"), item.at, 0))
+    assertEquals("12:03 AM", reminderPlan(city, 5, at("00:00")).first().clock(city.zone, false))
+  }
+
+  @Test fun clockCorrectionDoesNotSuppressEarlierPrayersOrDuplicateARecentDelivery() {
+    val last = at("13:45")
+    assertEquals(last, lastReminderWithinLead(last, at("13:30")))
+    assertEquals(last, lastReminderWithinLead(last, at("13:44")))
+    val earlier = at("00:00")
+    val reset = lastReminderWithinLead(last, earlier)
+    assertEquals(0L, reset)
+    val fajr = reminderPlan(source, 5, earlier).first()
+    assertTrue(fajr.deliverable(earlier, fajr.at, reset))
+    assertFalse(fajr.deliverable(earlier, fajr.at, fajr.jamaat))
+  }
+
   @Test(expected = IllegalArgumentException::class)
   fun rejectsUnexpectedLead() { reminderPlan(source, 8, at("12:00")) }
 }

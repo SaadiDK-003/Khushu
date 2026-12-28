@@ -69,7 +69,8 @@ export function AboutKhushu({ close }: { close: () => void }) {
       {Platform.OS === "android" && (
         <Detail icon="quiet" title="Automatic silence">
           Khushu uses exact alarms to start and end its Do Not Disturb rule at
-          Jamaat. You can disable it in Silence.
+          Jamaat. You can disable it in Silence. The last 30 periods stay
+          on this device, outside shared backups. Clear them in Advanced settings.
         </Detail>
       )}
       {Platform.OS === "android" && (

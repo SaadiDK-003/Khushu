@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { dailyReview } from "../src/domain/automation.ts";
 import { prepareUpcoming } from "../src/domain/daily.ts";
+import {
+  seasonalForDisplay,
+  silenceForDisplay,
+  upcomingForDisplay,
+} from "../src/domain/displayCache.ts";
 import { karachiDraft } from "../src/domain/karachi.ts";
 import { dateAt, preset } from "../src/domain/prayers.ts";
 import { previewForDay } from "../src/domain/silencePreview.ts";
@@ -10,6 +15,65 @@ const settings = preset("Karachi");
 const plans = karachiDraft();
 const friday = "2026-12-25";
 const at = (clock) => Date.parse(friday + "T" + clock + ":00+05:00");
+
+test("reopening tabs reuses only the unchanged display inputs", () => {
+  const data = { settings, plans: { Karachi: plans } };
+  const lookup = upcomingForDisplay(settings, plans, friday);
+  const periods = silenceForDisplay(data, friday);
+  const issues = seasonalForDisplay(settings, friday, plans);
+  assert.equal(upcomingForDisplay(settings, plans, friday), lookup);
+  assert.equal(silenceForDisplay(data, friday), periods);
+  assert.equal(seasonalForDisplay(settings, friday, plans), issues);
+  assert.equal(lookup(at("06:29")).display.id, "fajr");
+  assert.equal(lookup(at("06:30")).display.id, "dhuhr");
+  assert.equal(lookup(at("06:29")).display.id, "fajr");
+
+  const edited = { ...plans, fajr: { ...plans.fajr, jamaat: "04:00" } };
+  const after = { ...data, plans: { Karachi: edited } };
+  assert.equal(silenceForDisplay(after, friday)[0].start, at("04:00"));
+  assert.ok(
+    seasonalForDisplay(settings, friday, edited).some(
+      (x) => x.row.id === "fajr",
+    ),
+  );
+  assert.equal(
+    upcomingForDisplay(settings, edited, friday)(at("06:29")).display.id,
+    "dhuhr",
+  );
+  assert.notEqual(silenceForDisplay(data, friday), periods);
+  assert.notEqual(
+    silenceForDisplay(data, "2026-12-26")[0].start,
+    periods[0].start,
+  );
+});
+
+test("Friday replacements and exclusions invalidate display results independently of live reviews", () => {
+  const special = { jumuah: { ...plans.dhuhr, jamaat: "13:00" } };
+  const data = {
+    settings,
+    plans: { Karachi: plans },
+    special: { Karachi: special },
+  };
+  const noon = at("12:00");
+  const next = upcomingForDisplay(settings, plans, friday, special);
+  assert.equal(next(noon).display.anchor, at("13:00"));
+  const periods = silenceForDisplay(data, friday);
+  assert.deepEqual(periods[1].ids, ["jumuah"]);
+  const excluded = ["dhuhr"];
+  assert.equal(
+    upcomingForDisplay(settings, plans, friday, special, excluded)(noon)
+      .session,
+    undefined,
+  );
+  const subset = silenceForDisplay(
+    { ...data, excluded: { Karachi: excluded } },
+    friday,
+  );
+  assert.deepEqual(subset[1].ids, ["asr"]);
+  const live = dailyReview(settings, plans, special, noon);
+  assert.deepEqual(live.windows[0], periods[1]);
+  assert.notEqual(live.windows[0], periods[1]);
+});
 
 test("one city day tracks exact Jamaat and end boundaries in either clock direction", () => {
   const lookup = prepareUpcoming(settings, plans, friday);
